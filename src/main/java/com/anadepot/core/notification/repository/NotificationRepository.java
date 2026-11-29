@@ -32,6 +32,9 @@ public interface NotificationRepository {
 
 	Notification save(Notification notification);
 
+	/** Appends one line to the delivery log of a message: what one attempt ended in ({@code outcome}) and, when it failed, a non personal error code. */
+	void logDelivery(UUID notificationId, int attempt, String outcome, String errorCode, Instant at);
+
 	PageResult<Notification> list(NotificationQuery query, PageRequest page);
 
 	Map<NotificationStatus, Long> counts();

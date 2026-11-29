@@ -38,6 +38,18 @@ public interface ReservationRepository {
 	/** What one customer's reservations add up to, currency by currency (see {@link com.anadepot.core.customer.model.CustomerSummary}). */
 	com.anadepot.core.customer.model.CustomerSummary summaryOf(UUID customerId);
 
+	/**
+	 * Serialises guest submits for one phone inside the current transaction so two requests cannot both pass the pending cap.
+	 * The key is the dial code plus the digits of the phone; it is not a customer identity.
+	 */
+	void lockGuestPhone(String lockKey);
+
+	/** Pending guest reservations for this dial code and digit-only phone. Registered customers are not counted. */
+	int countPendingGuestReservations(String dialCode, String normalizedPhone);
+
+	/** Pending reservations created at or before {@code cutoff} (the review window has closed). */
+	java.util.List<java.util.UUID> findPendingPastReview(java.time.Instant cutoff, int limit);
+
 	/** Ready reservations whose pickup deadline has passed, oldest deadline first (the system expires them). */
 	java.util.List<java.util.UUID> findReadyPastDeadline(java.time.Instant now, int limit);
 

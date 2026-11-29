@@ -93,7 +93,7 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 	// ---- helpers ------------------------------------------------------------------------------------------------
 
 	private Reservation readyBoth() {
-		return ready(submit(key(), line(mattress, 1, SupportedCurrency.HTG), line(mattress, 1, SupportedCurrency.USD)));
+		return ready(submit(key(), line(mattress, 1, SupportedCurrency.USD)));
 	}
 
 	private static String phone(Reservation r) {
@@ -231,7 +231,7 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 
 	@Test
 	void aCurrencyTheProviderCannotProcessIsRefusedAndNeverConverted() throws Exception {
-		var r = readyBoth();
+		var r = ready(submit(key(), line(mattress, 1, SupportedCurrency.HTG)));
 		var body = checkout(r, "HTG", key(), 422);
 		assertThat(body.get("code").asString()).isEqualTo("currency_not_available_online");
 		assertThat(gateway.calls.get()).isZero();
@@ -249,10 +249,9 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 		assertThat(body.get("currency").asString()).isEqualTo("USD");
 		assertThat(body.get("checkoutUrl").asString()).startsWith("https://checkout.stripe.com/");
 		assertThat(body.get("reused").asBoolean()).isFalse();
-		// the HTG balance was not touched by a USD session
 		var status = paymentStatus(r);
-		assertThat(balance(status, "HTG").get("due").asString()).isEqualTo("25000.00");
 		assertThat(balance(status, "USD").get("due").asString()).isEqualTo("180.00");
+		assertThat(status.get("reservation").get("balances")).hasSize(1);
 	}
 
 	@Test
@@ -342,8 +341,8 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 		assertThat(status.get("attempts").get(0).get("status").asString()).isEqualTo("SUCCEEDED");
 		assertThat(balance(status, "USD").get("due").asString()).isEqualTo("0.00");
 		assertThat(balance(status, "USD").get("paid").asString()).isEqualTo("180.00");
-		assertThat(balance(status, "HTG").get("due").asString()).isEqualTo("25000.00"); // the other currency is untouched
-		assertThat(status.get("reservation").get("paymentStatus").asString()).isEqualTo("PARTIAL"); // not PAID while HTG is outstanding
+		assertThat(status.get("reservation").get("balances")).hasSize(1);
+		assertThat(status.get("reservation").get("paymentStatus").asString()).isEqualTo("PAID");
 		var recon = payments.reconcile(r.id());
 		assertThat(recon.lines()).allMatch(l -> l.cachedPaid().equals(l.ledgerPaid()));
 		var stored = ledger.payments(r.id()).get(0);
@@ -428,17 +427,15 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 		var attempt = checkout(r, "USD", key(), 201);
 		assertThat(deliver(sessionEvent("evt_hist_1", "checkout.session.completed", attempt, "pi_hist", "18000", "usd", "paid"))).isEqualTo(200);
 		var staff = newStaffToken();
-		post("/api/v1/admin/reservations/" + r.id() + "/payments", Map.of("amount", "25000.00", "currency", "HTG"), staff, key()).andExpect(status().isCreated());
+		var cash = ready(submit(key(), line(mattress, 1, SupportedCurrency.HTG)));
+		post("/api/v1/admin/reservations/" + cash.id() + "/payments", Map.of("amount", "25000.00", "currency", "HTG"), staff, key()).andExpect(status().isCreated());
 
-		// the customer's own view: both payments, in their own currency, with how they were paid; nothing internal
+		// the customer's own view: the card payment only. Cash lives on its own reservation, in its own currency.
 		var view = JSON.readTree(post("/api/v1/reservations/lookup", Map.of("reference", r.reference(), "phone", phone(r)), null, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-		assertThat(view.get("payments")).hasSize(2);
-		var byCurrency = new java.util.HashMap<String, JsonNode>();
-		view.get("payments").forEach(p -> byCurrency.put(p.get("currency").asString(), p));
-		assertThat(byCurrency.get("USD").get("amount").asString()).isEqualTo("180.00");
-		assertThat(byCurrency.get("USD").get("method").asString()).isEqualTo("STRIPE_CHECKOUT");
-		assertThat(byCurrency.get("HTG").get("amount").asString()).isEqualTo("25000.00");
-		assertThat(byCurrency.get("HTG").get("method").asString()).isEqualTo("CASH_AT_PICKUP");
+		assertThat(view.get("payments")).hasSize(1);
+		assertThat(view.get("payments").get(0).get("amount").asString()).isEqualTo("180.00");
+		assertThat(view.get("payments").get(0).get("currency").asString()).isEqualTo("USD");
+		assertThat(view.get("payments").get(0).get("method").asString()).isEqualTo("STRIPE_CHECKOUT");
 		assertThat(view.get("paymentStatus").asString()).isEqualTo("PAID");
 		var raw = view.get("payments").toString();
 		assertThat(raw).doesNotContain("pi_hist").doesNotContain("recordedBy").doesNotContain("reference").doesNotContain("note");
@@ -457,7 +454,7 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 		var recon = JSON.readTree(get("/api/v1/admin/reservations/" + r.id() + "/reconciliation", staff).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 		assertThat(recon.toString()).doesNotContain("\"consistent\":false");
 		var adminPayments = JSON.readTree(get("/api/v1/admin/reservations/" + r.id() + "/payments", staff).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-		assertThat(adminPayments.toString()).contains("STRIPE_CHECKOUT").contains("CASH_AT_PICKUP");
+		assertThat(adminPayments.toString()).contains("STRIPE_CHECKOUT").doesNotContain("CASH_AT_PICKUP");
 	}
 
 	@Test
@@ -466,7 +463,6 @@ class OnlinePaymentIntegrationTest extends ApiTestSupport {
 		var r = readyBoth();
 		var attempt = checkout(r, "USD", key(), 201);
 		assertThat(deliver(sessionEvent("evt_due_1", "checkout.session.completed", attempt, "pi_due_1", "18000", "usd", "paid"))).isEqualTo(200);
-		post("/api/v1/admin/reservations/" + r.id() + "/payments", Map.of("amount", "1000.00", "currency", "HTG"), staff, key()).andExpect(status().isCreated());   // cash: never flagged
 		var open = JSON.readTree(get("/api/v1/admin/reservations/" + r.id(), staff).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 		assertThat(open.get("refundDue")).as("nothing is due back while the reservation is alive").isEmpty();
 

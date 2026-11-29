@@ -33,9 +33,10 @@ public class StaffDirectory {
 		return userId == null ? Optional.empty() : repository.findById(userId).filter(m -> m.active).map(m -> m.role);
 	}
 
+	/** An ACTIVE member whose access follows the sign-in provider's role list (the only rows token reconciliation may withdraw). */
 	@Transactional(readOnly = true)
-	public boolean hasAnyStaff() {
-		return repository.count() > 0;
+	public boolean isActiveIdentityManaged(UUID userId) {
+		return userId != null && repository.findById(userId).filter(m -> m.active && "IDENTITY".equals(m.managedBy)).isPresent();
 	}
 
 	@Transactional
@@ -45,7 +46,7 @@ public class StaffDirectory {
 
 	@Transactional
 	public void grant(UUID userId, UUID grantedBy, String note) {
-		grant(userId, grantedBy, note, StaffRole.OWNER);   // the first administrator and every pre-roles member: OWNER
+		grant(userId, grantedBy, note, StaffRole.OWNER);   // OWNER: every pre-roles member (the identity provider's trusted roles go through IdentityAccessSync)
 	}
 
 	@Transactional

@@ -42,7 +42,6 @@ Flyway creates the schema on startup (`src/main/resources/db/migration`). Hibern
 | `SUPABASE_JWT_ISSUER` | `https://<project-ref>.supabase.co/auth/v1`. With `SUPABASE_URL` also empty, **every token is rejected** (fail closed). |
 | `SUPABASE_JWKS_URL` | optional override of `<issuer>/.well-known/jwks.json` (private network, proxy, local stack) |
 | `SUPABASE_JWT_AUDIENCE` | default `authenticated` |
-| `ANA_BOOTSTRAP_ADMIN_SUBJECT` | Supabase user id (UUID) of the first store administrator; one-time, ignored once any team member exists ([docs/auth.md](docs/auth.md#store-owner-setup); the owner-facing guide is in the web README, [Store Owner Setup](../ana-depot-web/README.md#6-store-owner-setup)) |
 | `ANA_CORS_ALLOWED_ORIGINS` | comma-separated exact origins of the storefront allowed to call the API from a browser (e.g. `https://www.example.com`); empty = none; wildcards refuse to start |
 | `ana.*` (application.yaml) | idempotency retention, outbox batch/backoff/attempts, rate limits per operation, trusted proxies, upload TTL/size/types |
 

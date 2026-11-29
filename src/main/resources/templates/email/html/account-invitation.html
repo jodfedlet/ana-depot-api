@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<!--/* account-invitation: account message (no reservation). Layout, colours and every block live in html/fragments.html. */-->
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.accountInvitation.title}, #{email.accountInvitation.preheader}, ~{::main})}">
+<body>
+<th:block th:fragment="main">
+<p th:replace="~{html/fragments :: paragraph(#{email.accountInvitation.intro})}"></p>
+<p th:replace="~{html/fragments :: paragraph(#{email.accountInvitation.next})}"></p>
+<table th:replace="~{html/fragments :: button(${v.actionUrl()}, #{email.account.button.account})}"></table>
+<th:block th:if="${v.actionUrl() == null}"><p th:replace="~{html/fragments :: paragraph(#{email.account.nolink})}"></p></th:block>
+</th:block>
+</body>
+</html>

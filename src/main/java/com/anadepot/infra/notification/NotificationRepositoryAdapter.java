@@ -21,9 +21,23 @@ import org.springframework.transaction.annotation.Transactional;
 class NotificationRepositoryAdapter implements NotificationRepository {
 
 	private final NotificationJpaRepository jpa;
+	private final NotificationDeliveryJpaRepository deliveries;
 
-	NotificationRepositoryAdapter(NotificationJpaRepository jpa) {
+	NotificationRepositoryAdapter(NotificationJpaRepository jpa, NotificationDeliveryJpaRepository deliveries) {
 		this.jpa = jpa;
+		this.deliveries = deliveries;
+	}
+
+	@Override
+	public void logDelivery(UUID notificationId, int attempt, String outcome, String errorCode, Instant at) {
+		var line = new NotificationDeliveryEntity();
+		line.id = UUID.randomUUID();
+		line.notificationId = notificationId;
+		line.attempt = attempt;
+		line.outcome = outcome;
+		line.errorCode = errorCode;
+		line.occurredAt = at;
+		deliveries.save(line);
 	}
 
 	@Override
@@ -111,13 +125,15 @@ class NotificationRepositoryAdapter implements NotificationRepository {
 		e.eventId = n.eventId();
 		e.dedupeKey = n.dedupeKey();
 		e.type = n.type().name();
-		e.aggregateType = "reservation";
-		e.aggregateId = n.reservationId();
+		var account = n.accountId() != null;
+		e.aggregateType = account ? "account" : "reservation";
+		e.aggregateId = account ? n.accountId() : n.reservationId();
+		e.accountId = n.accountId();
 		e.reservationId = n.reservationId();
 		e.paymentId = n.paymentId();
 		e.attemptId = n.attemptId();
 		e.locale = n.locale();
-		e.recipientKind = "RESERVATION_CONTACT";
+		e.recipientKind = account ? "ACCOUNT" : "RESERVATION_CONTACT";
 		e.recipientHint = n.recipientHint();
 		e.recipientHash = n.recipientHash();
 		e.status = n.status().name();
@@ -137,6 +153,6 @@ class NotificationRepositoryAdapter implements NotificationRepository {
 
 	private static Notification toDomain(NotificationEntity e) {
 		return new Notification(e.id, e.eventId, e.dedupeKey, NotificationType.valueOf(e.type), e.reservationId, e.paymentId, e.attemptId, e.locale, e.recipientHint, e.recipientHash,
-				NotificationStatus.valueOf(e.status), e.attempts, e.nextAttemptAt, e.lastErrorCode, e.lastErrorAt, e.sentAt, e.createdAt, e.updatedAt, e.revivedAt);
+				NotificationStatus.valueOf(e.status), e.attempts, e.nextAttemptAt, e.lastErrorCode, e.lastErrorAt, e.sentAt, e.createdAt, e.updatedAt, e.revivedAt, e.accountId);
 	}
 }

@@ -28,6 +28,8 @@ class StorageHealthIndicatorTest {
 		volatile RuntimeException failure;
 		public PresignedUpload presignPut(String k, String c, long m, Duration t) { throw new UnsupportedOperationException(); }
 		public Optional<StoredObject> inspect(String key, int head) { probes.incrementAndGet(); if (failure != null) throw failure; return Optional.empty(); }
+		public Optional<byte[]> read(String key) { return Optional.empty(); }
+		public void put(String key, byte[] body, String contentType) { throw new UnsupportedOperationException(); }
 		public void delete(String k) { throw new UnsupportedOperationException(); }
 		public String publicUrl(String k) { return k; }
 	}

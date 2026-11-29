@@ -136,7 +136,7 @@ echo "  ledger totals: source [$LEDGER_SRC]  restored [$LEDGER_DST]"
 [ "$LEDGER_SRC" = "$LEDGER_DST" ]; check "ledger totals per currency identical" $? "differ (source may have changed)"
 
 T=$(now)
-if start_app "$(URL restored "?currentSchema=$SOURCE_SCHEMA")" "$SOURCE_OWNER" "$PW" 8088 ANA_BOOTSTRAP_ADMIN_SUBJECT="${ANA_BOOTSTRAP_ADMIN_SUBJECT:-}"; then
+if start_app "$(URL restored "?currentSchema=$SOURCE_SCHEMA")" "$SOURCE_OWNER" "$PW" 8088; then
   ok "application starts on the restored copy: Flyway validate + Hibernate validate ($(secs "$T" "$(now)"))"
 else bad "application did not start on the restored copy"; tail -5 "$WORK/app-8088.log"; fi
 # compared with the RESTORED rows (the live source may legitimately change while this script runs; row-level equality was checked above)

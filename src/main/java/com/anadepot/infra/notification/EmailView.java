@@ -8,7 +8,24 @@ import java.util.List;
  */
 public record EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup,
 		String trackUrl, String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support,
-		String termsUrl, String privacyUrl, String brandName, String expiresOn) {
+		String termsUrl, String privacyUrl, String brandName, String expiresOn, String roleKey, String actionUrl) {
+
+	/** A reservation message: no account fields. */
+	public EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup, String trackUrl,
+			String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support, String termsUrl, String privacyUrl,
+			String brandName, String expiresOn) {
+		this(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support, termsUrl,
+				privacyUrl, brandName, expiresOn, null, null);
+	}
+
+	/**
+	 * An account message (welcome, invitation): no reservation, so no reference (the shared layout then prints the account footer). {@code roleKey}: message key of the person's
+	 * role ({@code email.role.OWNER}...), null for a customer; {@code actionUrl}: where to sign in or open the administration, null when the store has no web address configured.
+	 */
+	public static EmailView account(String locale, String firstName, String roleKey, String actionUrl, Support support, String termsUrl, String privacyUrl, String brandName) {
+		return new EmailView(locale, null, firstName, null, List.of(), List.of(), List.of(), null, null, null, List.of(), null, null, false, false, support, termsUrl, privacyUrl, brandName, null,
+				roleKey, actionUrl);
+	}
 
 	/** One reservation line as it was snapshotted: name, variant, quantity, selling unit, and the unit price and subtotal in the line's own currency. */
 	public record Line(String name, String variant, int quantity, String unit, String unitPrice, String subtotal, String priceKind) {
@@ -40,6 +57,6 @@ public record EmailView(String locale, String reference, String firstName, Strin
 
 	@Override
 	public String toString() {
-		return "EmailView[" + reference + "]";
+		return "EmailView[" + (reference == null ? "account" : reference) + "]";
 	}
 }

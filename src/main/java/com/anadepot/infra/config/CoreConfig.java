@@ -109,8 +109,10 @@ class CoreConfig {
 	@Bean
 	ReservationService reservationService(ReservationRepository reservations, InventoryRepository inventory, CatalogService catalog, CustomerRepository customers,
 			AuditRecorder audit, DomainEventRecorder events, OperationMetrics metrics, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, com.anadepot.core.reservation.repository.PickupSnapshotProvider pickup,
-			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.reservation.service.HoldPolicy holdPolicy) {
-		return new ReservationServiceImpl(reservations, inventory, catalog, customers, audit, events, metrics, idempotency, tx, clock, pickup, notifications, holdPolicy);
+			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.reservation.service.HoldPolicy holdPolicy,
+			com.anadepot.infra.reservation.ReservationPolicyProperties reservationPolicy) {
+		var limits = new com.anadepot.core.reservation.service.ReservationLimits(reservationPolicy.guestMaxUnits(), reservationPolicy.guestMaxPending(), reservationPolicy.pendingReviewTtl());
+		return new ReservationServiceImpl(reservations, inventory, catalog, customers, audit, events, metrics, idempotency, tx, clock, pickup, notifications, holdPolicy, limits);
 	}
 
 	@Bean
@@ -145,6 +147,18 @@ class CoreConfig {
 	}
 
 	@Bean
+	com.anadepot.core.customer.service.UserSynchronizer userSynchronizer(com.anadepot.core.customer.repository.AccountIdentityRepository accounts, com.anadepot.core.staff.service.IdentityAccessSync roles,
+			com.anadepot.core.staff.repository.StaffRepository staff, com.anadepot.core.notification.service.NotificationRecorder notifications, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.customer.serviceImpl.UserSynchronizerImpl(accounts, roles, staff, notifications, tx, clock);
+	}
+
+	@Bean
+	com.anadepot.core.staff.service.IdentityAccessSync identityAccessSync(com.anadepot.core.staff.repository.StaffRepository staff, com.anadepot.core.customer.repository.AccountSettingsRepository accounts,
+			AuditRecorder audit, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.staff.serviceImpl.IdentityAccessSyncImpl(staff, accounts, audit, tx, clock);
+	}
+
+	@Bean
 	com.anadepot.core.staff.service.StaffRecoveryService staffRecoveryService(com.anadepot.core.staff.repository.StaffRecoveryRepository recovery, com.anadepot.core.staff.repository.StaffRepository staff, AuditRecorder audit,
 			TransactionBoundary tx, Clock clock, com.anadepot.infra.security.StaffProperties staffProperties) {
 		return new com.anadepot.core.staff.serviceImpl.StaffRecoveryServiceImpl(recovery, staff, audit, tx, clock, staffProperties.recoverySessionTtl());
@@ -152,9 +166,9 @@ class CoreConfig {
 
 	@Bean
 	UploadService uploadService(UploadIntentRepository intents, ProductRepository products, ObjectStorage storage, AuditRecorder audit, DomainEventRecorder events,
-			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, AnaProperties properties) {
+			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, AnaProperties properties, com.anadepot.core.catalog.service.ImageSanitizer sanitizer) {
 		var u = properties.upload();
-		return new UploadServiceImpl(intents, products, storage, audit, events, idempotency, tx, clock, u.urlTtl(), u.maxBytes(), u.allowedContentTypes(), u.abandonedAfter());
+		return new UploadServiceImpl(intents, products, storage, audit, events, idempotency, tx, clock, u.urlTtl(), u.maxBytes(), u.allowedContentTypes(), u.abandonedAfter(), sanitizer);
 	}
 
 	@Bean

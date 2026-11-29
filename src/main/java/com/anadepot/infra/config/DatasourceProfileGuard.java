@@ -1,0 +1,30 @@
+package com.anadepot.infra.config;
+
+import jakarta.annotation.PostConstruct;
+import java.util.Arrays;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+
+/**
+ * A database that is not on this machine is a shared database. Starting without the {@code prod} profile would keep the
+ * local defaults (staff MFA off, mail only logged, HSTS off). Local and test databases are recognised by their host.
+ */
+@Component
+class DatasourceProfileGuard {
+
+	private final Environment environment;
+
+	DatasourceProfileGuard(Environment environment) {
+		this.environment = environment;
+	}
+
+	@PostConstruct
+	void check() {
+		var url = environment.getProperty("spring.datasource.url", "");
+		boolean local = url.isBlank() || url.contains("localhost") || url.contains("127.0.0.1") || url.startsWith("jdbc:h2:");
+		boolean prod = Arrays.asList(environment.getActiveProfiles()).contains("prod");
+		if (!local && !prod) {
+			throw new IllegalStateException("Refusing to start: the database is not local and SPRING_PROFILES_ACTIVE does not include prod");
+		}
+	}
+}

@@ -49,17 +49,29 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			new Rule(HttpMethod.GET, "/api/v1/products/**", "catalog.read"),
 			new Rule(HttpMethod.GET, "/api/v1/categories/**", "catalog.read"));
 
+	static final String SERVER_TOKEN_HEADER = "X-Ana-Server-Token";
+
 	private final RateLimiter limiter;
 	private final ClientIpResolver ips;
+	private final String serverToken;
 
 	public RateLimitFilter(RateLimiter limiter, ClientIpResolver ips) {
+		this(limiter, ips, null);
+	}
+
+	public RateLimitFilter(RateLimiter limiter, ClientIpResolver ips, String serverToken) {
 		this.limiter = limiter;
 		this.ips = ips;
+		this.serverToken = serverToken == null || serverToken.isBlank() ? null : serverToken;
 	}
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
 		var operation = operationOf(request);
+		if (operation != null && catalogReadFromStorefront(operation, request)) {
+			chain.doFilter(request, response);
+			return;
+		}
 		if (operation != null) {
 			var decision = limiter.check(operation, clientKey(request));
 			if (!decision.allowed()) {
@@ -86,6 +98,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			}
 		}
 		return null;
+	}
+
+	/** Catalog reads from this application's own server, proven by a configured secret. Reservation and account routes are never exempt. */
+	private boolean catalogReadFromStorefront(String operation, HttpServletRequest request) {
+		if (serverToken == null || !(operation.startsWith("catalog."))) {
+			return false;
+		}
+		var presented = request.getHeader(SERVER_TOKEN_HEADER);
+		if (presented == null) {
+			return false;
+		}
+		return java.security.MessageDigest.isEqual(serverToken.getBytes(java.nio.charset.StandardCharsets.UTF_8), presented.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
 	private String clientKey(HttpServletRequest request) {

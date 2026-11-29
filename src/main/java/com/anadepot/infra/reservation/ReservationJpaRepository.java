@@ -26,6 +26,19 @@ interface ReservationJpaRepository extends JpaRepository<ReservationEntity, UUID
 	@Query("select coalesce(sum(l.quantity), 0) from ReservationLineEntity l where l.reservation.status in ('PENDING_REVIEW', 'CONFIRMED', 'READY_FOR_PICKUP') and l.variantId = :variantId")
 	long openHeldForVariant(UUID variantId);
 
+	@Query(value = """
+			select count(*) from reservations r
+			join customers c on c.id = r.customer_id
+			where r.status = 'PENDING_REVIEW'
+			  and c.auth_user_id is null
+			  and r.contact_dial_code = :dial
+			  and regexp_replace(r.contact_phone, '[^0-9]', '', 'g') = :phone
+			""", nativeQuery = true)
+	long countPendingGuest(@org.springframework.data.repository.query.Param("dial") String dial, @org.springframework.data.repository.query.Param("phone") String phone);
+
+	@Query("select r.id from ReservationEntity r where r.status = 'PENDING_REVIEW' and r.createdAt <= :cutoff order by r.createdAt")
+	java.util.List<java.util.UUID> pendingPastReview(@org.springframework.data.repository.query.Param("cutoff") java.time.Instant cutoff, org.springframework.data.domain.Pageable page);
+
 	@Query("select r.id from ReservationEntity r where r.status = 'READY_FOR_PICKUP' and r.expiresAt is not null and r.expiresAt <= :now order by r.expiresAt")
 	java.util.List<java.util.UUID> readyPastDeadline(@org.springframework.data.repository.query.Param("now") java.time.Instant now, org.springframework.data.domain.Pageable page);
 

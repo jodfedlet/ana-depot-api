@@ -8,7 +8,7 @@ Supabase service-role key. Supabase-specific code lives only in `infra.security`
 |---|---|---|
 | **Supabase user identity** | Supabase `auth.users`; the token `sub` (UUID) | *Who* is calling. Proven by a signed token. |
 | **Ana Dépôt customer profile** | `customers` (`auth_user_id` links it to the identity) | Contact details and reservation history. Optional: guests have no identity and no account. |
-| **Account settings** | `user_accounts` (`auth_user_id` is the primary key, no foreign key to the identity provider) | Status (`ACTIVE` or `SUSPENDED`) and preferred currency/locale. A missing row means ACTIVE with no preferences. |
+| **Account settings** | `user_accounts` (`auth_user_id` is the primary key, no foreign key to the identity provider) | Status (`ACTIVE` or `SUSPENDED`), preferred currency/locale, and what the provider told us: current address, display name, `onboarded_at` (V24). Created automatically at the first authenticated request. |
 | **Staff membership** | `staff_members(user_id, active, …)` | *Whether* this identity works for the store. Only this table makes someone staff. |
 | **Store permissions** | `staff_members.role` | `OWNER`, `MANAGER` or `STAFF`, read on every request. See "Roles". |
 
@@ -39,7 +39,7 @@ Sessions: stateless, no cookies on the API, CSRF disabled for that reason.
 movements, status history, audit events (`recorded_by`/`actor_user_id` = `sub`), plus the correlation id.
 
 ## `GET /api/v1/me` (the application context)
-`200` with `userId`, `email`, `emailVerified`, `staff`, `mfaRequired`, `mfaRecovered`, `role`, `permissions`, `customerProfileId`, `accountStatus` (`ACTIVE` or `SUSPENDED`),
+`200` with `userId`, `email`, `emailVerified`, `staff`, `mfaRequired`, `mfaRecovered`, `role`, `roles` (the same role as a list), `permissions`, `customerProfileId`, `accountStatus` (`ACTIVE` or `SUSPENDED`),
 `profile` (`displayName`, `firstName`, `lastName`, `avatarUrl`, `complete`), `preferences` (`currency` `HTG`|`USD`|null, `locale` `fr`|`ht`|null) and `capabilities`. `401` without a valid token.
 
 Identity (`userId`, `email`) comes from the verified token. Staff, role and permissions come from `staff_members`. Status and preferences come from `user_accounts` (no row = `ACTIVE`, both preferences null).
@@ -55,24 +55,106 @@ The frontend must treat this as **display guidance only**: every protected endpo
 A suspended token is also refused on `POST /api/v1/reservations` (`403 account_suspended`). A request **with no token** is still a guest reservation. An owner sets the status with `PUT /api/v1/admin/customers/{id}/account-status` (see [api.md](api.md)).
 
 ## Store Owner Setup
-The owner-facing, step-by-step version (create the account, copy the account ID, provision, sign in, second factor, invite staff, troubleshooting) is [README, section 6](../../ana-depot-web/README.md#6-store-owner-setup) in `ana-depot-web`. This section is the operator's reference for what the API does.
+There is **no first-administrator variable, no start-up provisioning and no local step**: the first administrator is a Supabase user whose trusted `app_metadata.roles` contains `admin` (see "Administrators managed in Supabase" below). The owner-facing guide is [README, section 6](../../ana-depot-web/README.md#6-store-owner-setup) in `ana-depot-web`; this section is the operator's reference for what the API does.
 
-* **What provisions the first administrator.** `StaffBootstrap` (an `ApplicationRunner`). At start-up, if `ANA_BOOTSTRAP_ADMIN_SUBJECT` holds a UUID **and `staff_members` has no row at all** (active or not), it inserts that user as an **active OWNER** (`granted_by` null, note `bootstrap administrator`) and writes the audit event `STAFF_BOOTSTRAPPED` (actor SYSTEM). Nothing else grants staff: not registration, not a token claim, not user metadata.
-* **It switches itself off.** As soon as one `staff_members` row exists the value is ignored, whoever it names and whether or not that member is still active; the log says `ANA_BOOTSTRAP_ADMIN_SUBJECT is set but IGNORED…` on each start while the variable remains. There is no endpoint, page or console to call it (an unauthenticated bootstrap endpoint would be a privilege-escalation path). Tested: `StaffBootstrapTest` (rules and log messages) and `StaffBootstrapIntegrationTest` (real PostgreSQL and the real security chain: customer gets 403, bootstrapped owner gets `/me` `staff:true` + `OWNER` + 200 on `/admin`, a second start naming someone else grants nothing, even after the owner is deactivated).
-* **Log lines to look for** (`docker logs` / `az containerapp logs show`): `Initial store administrator provisioned from configuration (user id …)` (done); `…is set but IGNORED: the store already has team members` (nothing to do); `…is not a user id` (the value must be the **User UID** UUID, not an e-mail); `The store has NO administrator yet and ANA_BOOTSTRAP_ADMIN_SUBJECT is not set` (nobody can open the administration until it is provisioned).
-* **The ID must be a real user's.** The API does not look the value up in Supabase (identity stays outside `core`; ADR 0016). A valid but wrong UUID therefore *uses up* the one-time bootstrap. Recovery, only while no real colleague depends on the administration: `delete from <schema>.staff_members where user_id = '<wrong id>';` (find `<schema>` with `select table_schema from information_schema.tables where table_name = 'staff_members';`), then provision again.
-* **Fallback without redeploying the API** (the operator can reach the database): `insert into <schema>.staff_members (user_id, active, granted_at, note) values ('<user id>', true, now(), 'first administrator (manual)');` (`role` defaults to `OWNER`; checked against the schema, rolled back). Unlike the variable it writes **no audit event**.
+* **What makes someone staff.** Only the TRUSTED role list of a *verified* token (`app_metadata.roles`, read by `IdentityRoles`), applied by `AuthenticatedUserSynchronizer` → `UserSynchronizer` → `IdentityAccessSync` on every authenticated request, **before** the staff lookup of `StaffAuthoritiesConverter`. The first request of a user with `admin` creates their account row and an active, identity-managed **OWNER** membership (audit event `STAFF_GRANTED_BY_IDENTITY`). Nothing else grants staff: not registration, not user metadata, not a value sent by the browser. There is no endpoint, page or console that provisions anyone (an unauthenticated one would be a privilege-escalation path).
+* **`admin` = the Owner role, nothing more.** It is the top permission set of the fixed roles (D14: `OWNER` / `MANAGER` / `STAFF`); it does not transfer any business-data ownership, and the application has no separate "platform administrator" role to map to.
+* **Removal.** Removing the role withdraws an identity-managed membership with the person's next token (or at once through the webhook); a token issued before the newest decision never undoes it. Memberships created in this application (Team page invitations) are never changed by the identity provider, by design; the Team page owns them.
 * **Production profile** requires a second factor for staff (`ANA_STAFF_REQUIRE_MFA` defaults to true): the first administrator enrols TOTP at first sign-in, so the hosted Supabase project needs TOTP enabled first (see below).
-* **Showing the user their id.** `/admin` for a signed-in non-member shows that person's own `userId` (from `GET /me`) so the owner does not need the dashboard to find it. It exposes no one else's data.
+* **Log lines to look for:** `User and role synchronization with the sign-in provider is active` at start (if it is missing the running build is older than this feature: restart it), and `Synchronizing user <id> failed: …` when a synchronization fails (the request then proceeds with what the staff table says: no access is granted).
 
-### Provisioning the first administrator (no hardcoded credentials, no public staff sign-up)
-1. The future administrator registers normally through the storefront (customer sign-up) and confirms their e-mail. This creates **no** privileges.
-2. Read their **user id** (UUID) in the Supabase dashboard (Authentication → Users).
-3. Deploy once with `ANA_BOOTSTRAP_ADMIN_SUBJECT=<that UUID>`. On startup `StaffBootstrap` inserts the row **only if `staff_members` is empty**, and writes an audit event.
-   The variable is ignored once any staff exists (a stale value cannot re-grant) and can be removed afterwards.
-4. Further staff: a team member opens **Administration > Équipe**, creates an **invitation code** (shown once, stored only as a SHA-256 hash, valid `ana.staff.invitation-days`, default 7) and gives it to the colleague, who creates an account (or signs in) and redeems it at `/{locale}/account/join-team` (`POST /api/v1/me/staff-invitation`). The grant goes to the redeemer's own verified token subject: no e-mail address typed by anyone is trusted, and the backend never needs the identity provider's service-role key.
-   Members can be deactivated and reactivated (`PUT /api/v1/admin/staff/{userId}`; effective on the next request). Nobody can change their own access and the last active member cannot be removed. Every step is audited. All members have the same rights (roles: decision D14).
-No default admin account exists anywhere, and there is no way to become staff without a code from a current member (or the one-time bootstrap above).
+### Providing the first administrator
+1. The person signs up on the storefront (or you create them in Supabase Auth). This creates **no** privileges.
+2. Give the user `app_metadata.roles = ["admin"]` in the Supabase project (next section).
+3. They sign in and open `/admin`. That is all: no deployment, variable, SQL or restart.
+4. Further staff: set `manager`/`staff` roles the same way, or a team member opens **Administration > Équipe**, creates an **invitation code** (shown once, stored only as a SHA-256 hash, valid `ana.staff.invitation-days`, default 7) and gives it to the colleague, who creates an account (or signs in) and redeems it at `/{locale}/account/join-team` (`POST /api/v1/me/staff-invitation`). The grant goes to the redeemer's own verified token subject: no e-mail address typed by anyone is trusted.
+   Members can be deactivated and reactivated (`PUT /api/v1/admin/staff/{userId}`; effective on the next request). Nobody can change their own access and the last active member cannot be removed. Every step is audited.
+No default admin account exists anywhere, and there is no way to become staff without a trusted role at the identity provider or a code from a current member.
+
+## Administrators managed in Supabase (role synchronization)
+
+Written for the store owner. You can make someone an administrator, or remove them, **from your Supabase project**; the store's API follows. This is **always on**: there is no switch and no variable to set. Invitation codes on the Team page still work and are never overruled by this.
+
+**The workflow:** an administrator creates the user in Supabase Auth and sets `app_metadata.roles`; the user signs in to Ana Dépôt; on that first request the API creates the local account (`user_accounts`: immutable user id, current address, display name), creates the staff membership for the role, queues the welcome e-mail once, and the person has their permissions. Every later request re-synchronizes (address changes follow the same account; role additions, changes and removals converge). One service, `UserSynchronizer`, does this for the sign-in and any future administrative workflow. The synchronization is transactional per person, serialized on the account row and retried once on a first-login race, so simultaneous sign-ins create one account and one welcome. An address that Supabase reports as **not verified** is synchronized but welcomed only after it is verified. No local password or second authentication system exists.
+
+### Two systems, two jobs
+
+| | Supabase | Ana Dépôt API |
+|---|---|---|
+| Knows | *Who* the person is (e-mail, password, sign-in methods) and a **trusted role list** you set for them | What each staff role is **allowed to do**, the team list, the audit trail |
+| Decides | Whether the person may sign in at all (banned/deleted users cannot) | Every administration request, **on every call**, from its own `staff_members` table |
+| The role list means | "this person *should* be Owner / Manager / Staff" | It is copied into the staff table and then enforced; the permissions of each role live only in the API |
+
+The role list is `app_metadata.roles`. `app_metadata` can only be changed by you, from the Supabase dashboard or with the project's service key; **the person can never edit it**. `user_metadata`, which the person *can* edit, is never read for this.
+
+| Value in `roles` | Becomes | Can do |
+|---|---|---|
+| `"admin"` (or `"owner"`) | **Owner** | everything, including team and settings |
+| `"manager"` | Manager | reservations, payments, stock, catalog, customers, reports |
+| `"staff"` | Staff | reservations, cash payments, stock view, customers view |
+
+Names are case-insensitive; unknown names are ignored; if several are present the strongest role wins. See "Roles (D14)" below for the exact permissions.
+
+### Set-up (once)
+
+1. **Optional, for immediate removal:** choose a webhook secret of at least 32 random characters, for example `openssl rand -hex 32`, and put it in the API's secret store as `ANA_IDENTITY_SYNC_WEBHOOK_SECRET`. It is a secret, not a switch. Without it the webhook is off (404) and role changes are applied when the person's token next carries them (see "How the API applies it"). Steps 2-3 apply only if you set it.
+2. **Create the same secret in Supabase Vault**: dashboard → SQL Editor → `select vault.create_secret('<the same secret>', 'ana_webhook_secret');`
+3. **Run the notification script** [`docs/supabase/ana-role-sync.sql`](supabase/ana-role-sync.sql) in the SQL Editor after replacing `__API_URL__` with the API's public `https` address. It installs one trigger that sends the API only the user id, the role list, the ban and deletion state and the time of the change. (Supabase's built-in *Database Webhooks* screen also works but sends the **whole** user row, including the password hash and the confirmation and recovery tokens, to the API; the script exists to avoid that.)
+4. **Keep the access-token lifetime at one hour or less** (Authentication → Sessions). It is the longest a *missed* notification can leave things stale (see below).
+
+### Make someone an administrator
+
+1. **Find or create the user.** Dashboard → Authentication → Users. Either the person signs up on the store like any customer and appears in the list, or you click *Add user* and create them. Copy their **User UID**.
+2. **Give them the role.** In the SQL Editor:
+   ```sql
+   update auth.users
+   set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"roles": ["admin"]}'::jsonb
+   where id = '<User UID>';
+   ```
+   (Use `"manager"` or `"staff"` for the smaller roles. Some versions of the dashboard also let you edit a user's app metadata directly; the SQL above works on every project. The dashboard labels were not checked against a hosted project.)
+3. **That is all.** The script sends the change to the API within seconds. The person signs in (or just reloads the administration): the API shows the administration to them. If second-factor sign-in is required in production, they enrol an authenticator app first, exactly as before.
+
+### Remove administrator access
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data - 'roles'
+where id = '<User UID>';
+```
+
+The API withdraws their access **immediately**, even though they may hold a sign-in token that still says "admin" for up to an hour: the API no longer finds them in its staff table, and an older token can never put them back. Their open administration page notices on its next action and moves them to the sign-in or access-denied screen. To stop a person completely, ban or delete them in Supabase (Authentication → Users): the API removes their staff access whoever created it and suspends their application account; un-banning restores the account, and the administrator role only for people whose access comes from Supabase.
+
+### How the API applies it
+
+* **Notification (fast path).** The trigger calls `POST /api/v1/webhooks/supabase/auth` with the header `X-Webhook-Secret`. The API compares the secret in constant time (wrong or missing: 401; not configured: 404), then converges its staff record to what Supabase says. Delivering the same message twice changes nothing; an older message arriving after a newer one is ignored (`STALE`); a partial or malformed message changes nothing (400).
+* **Synchronization on every request (always on).** Every authenticated request carries a Supabase token that the API has *verified* (signature, issuer, audience, expiry, subject). Its `app_metadata.roles` is applied to the staff table before access is decided. A **missed** notification therefore heals itself: a role granted but never announced is picked up at the person's next request; a role removed but never announced is withdrawn as soon as their token refreshes (at most the token lifetime, one hour by default).
+* **Who owns which row.** Staff the API created itself (the first administrator, invitation codes, the Team page) are never changed by Supabase roles. Staff that Supabase's role list created are shown on the Team page as managed by Supabase and **cannot be edited there** (the API answers `managed_by_identity_provider`): change the role in Supabase.
+* **Disabled or deleted users** lose staff access (of either kind) and their account is suspended by the system; a suspension a team member made is never lifted by Supabase.
+* Everything is audited (`STAFF_GRANTED_BY_IDENTITY`, `STAFF_ROLE_CHANGED_BY_IDENTITY`, `STAFF_REVOKED_BY_IDENTITY`); the audit records user ids, roles and reasons, never e-mail addresses or metadata.
+
+### Checking it against your real Supabase project
+
+`dev/supabase/admin-sync-acceptance.mjs` runs the whole workflow against the REAL project and a running API (no stand-in, no locally signed token): it signs a TEST user in through Supabase Auth, sends the real JWT to the API, checks the local account and the OWNER membership, waits while you remove the role in Supabase, then checks the old token, a real token refresh, the refreshed token, and that the stale token cannot restore the role. It only reads. Create a test user and give it the role as described above, start the API against the same project (`SUPABASE_URL` set, `SPRING_PROFILES_ACTIVE=local`), then:
+
+```bash
+TEST_USER_EMAIL=... TEST_USER_PASSWORD=... node dev/supabase/admin-sync-acceptance.mjs [--api http://localhost:8080] [--webhook]
+```
+A person who was already signed in when you assigned the role holds a token issued before it: they sign out and in (or wait for the refresh) to receive the role. With the webhook configured, a grant or a removal is applied at once; the script's `--webhook` flag then expects the old token to stop working immediately.
+
+### Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Role set, but the person still sees "not authorised" | Is the value exactly `{"roles": ["admin"]}` under **`app_metadata`** (not `user_metadata`)? Was the **User UID** the right user? They may need to reload after the notification; a token issued before the role was set is fine, the notification already told the API. |
+| Webhook returns 404 | The secret is empty or shorter than 32 characters. The API log says so at start-up. |
+| Webhook returns 401 | The Vault secret and `ANA_IDENTITY_SYNC_WEBHOOK_SECRET` differ (watch for spaces and line breaks). |
+| Webhook returns 400 `app_metadata_missing` | The script was modified and no longer sends `raw_app_meta_data`. Re-run `ana-role-sync.sql`. |
+| Nothing arrives at all | In the SQL Editor: `select status_code, error_msg from net._http_response order by id desc limit 5;` shows what Supabase got back (a wrong `__API_URL__` shows here). Meanwhile the person's next sign-in refresh applies the role anyway. |
+| A removed administrator can still work | Hardly possible while the notification arrives; if it does not, access ends when their token refreshes (at most one hour). To end it now, remove them on the Team page (only possible for staff the API created) or ban the user in Supabase and check the webhook. |
+| The Team page refuses to change someone | They are managed by Supabase (`managed_by_identity_provider`). Change their role list in Supabase. |
+| Locked out: no administrator can sign in | Set `roles` on your own user as above. If the API itself is unreachable, nothing can be done from the database side that is not a manual change: fix the API first. |
+
+**Not verified:** on a hosted Supabase project (delivery from the hosted database, Vault availability, the dashboard's own screens, token lifetime and refresh behaviour) and over TLS. Verified locally: a real GoTrue access token carries `app_metadata.roles`, and the script's payload (with `event_at`) was received for insert, role change, ban, un-ban and delete; the API behaviour is covered by `IdentityRoleSyncIntegrationTest`, `IdentityRoleSyncDefaultIntegrationTest` (no flag; `user_metadata`, headers and bodies ignored; unknown names grant nothing) and `IdentityRolesTest`, with tokens signed by a locally generated key, which proves our enforcement and not Supabase's issuing.
 
 ## Roles (D14, approved)
 Membership carries one of three fixed roles in `staff_members.role` (`OWNER`, `MANAGER`, `STAFF`; V17: every pre-existing member became OWNER). The role is read from OUR table on every request (never from a token claim) and turned into `STAFF_ROLE_<role>` plus one `PERM_<permission>` authority per permission; `AdminAccessRules` is the single table of endpoint -> permission (unlisted admin endpoints are owner-only) and `docs/api.md` ("Roles and permissions") shows it. Invitations carry the role to grant. The last active OWNER cannot be removed or demoted; nobody changes their own access or role. `/api/v1/me` returns `role` and `permissions` so the web only decides what to show.
@@ -102,7 +184,7 @@ deny-list keyed by `jti`/session id — not built.
 | `SUPABASE_JWT_ISSUER` | backend | `https://<project-ref>.supabase.co/auth/v1` (wins over `SUPABASE_URL`) |
 | `SUPABASE_JWKS_URL` | backend, optional | where the signing keys are fetched from; default `<issuer>/.well-known/jwks.json`. The `iss` claim is still checked against the issuer, whatever the key URL (tested) |
 | `SUPABASE_JWT_AUDIENCE` | backend | default `authenticated` |
-| `ANA_BOOTSTRAP_ADMIN_SUBJECT` | backend, one-time | user id of the first admin (a UUID: Supabase dashboard > Authentication > Users > User UID). Ignored once any `staff_members` row exists; see "Store Owner Setup" |
+| `ANA_IDENTITY_SYNC_WEBHOOK_SECRET` | backend, secret, optional | at least 32 characters; the value of the `X-Webhook-Secret` header the Supabase trigger sends; empty = webhook off (404). Role synchronization itself has no variable: it is always on |
 | `ANA_STAFF_REQUIRE_MFA` | backend | `true` = staff need a session with a verified second factor (default `false`; D15) |
 | `ANA_STAFF_INVITATION_DAYS` | backend | validity of a team invitation code (default 7) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | frontend (public) | the anon key is public by design |
@@ -119,4 +201,4 @@ The database connection is provider-neutral ([database-providers.md](database-pr
 * `SecurityIntegrationTest` exercises the **real filter chain and real validation rules** with tokens signed by a **locally generated RSA key** (`SupabaseJwtDecoders.fromPublicKey`).
   It proves: missing/garbage/expired/wrong-issuer/wrong-audience/forged-signature/`alg=none`/non-UUID-subject tokens are rejected; customers are not staff; staff comes only from the table; metadata claims grant nothing; deactivation is immediate; deny-by-default; the fail-closed decoder.
 * **No test talks to a real Supabase project**, so these are *not* Supabase integration tests: JWKS fetching/caching and Supabase's real token shape are verified only by code review and by running against a real project (the first thing to do when a project exists).
-* `StaffBootstrapTest` (mocked collaborators) covers the provisioning rules.
+* `IdentityRoleSyncIntegrationTest` / `IdentityRoleSyncDefaultIntegrationTest` cover the synchronization rules (grant on first request, change, removal, stale tokens, locally created members).

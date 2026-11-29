@@ -121,8 +121,11 @@ public class NotificationDispatcher {
 
 	private void settleSuccess(Notification n, Instant now) {
 		boolean delivered = transport.delivers();
-		tx.executeWithoutResult(s -> repository.findForUpdate(n.id()).filter(cur -> ours(cur, n)).ifPresent(cur -> repository.save(
-				cur.with(delivered ? NotificationStatus.SENT : NotificationStatus.CAPTURED, cur.attempts(), now, null, null, delivered ? now : null, now))));
+		tx.executeWithoutResult(s -> repository.findForUpdate(n.id()).filter(cur -> ours(cur, n)).ifPresent(cur -> {
+			var status = delivered ? NotificationStatus.SENT : NotificationStatus.CAPTURED;
+			repository.save(cur.with(status, cur.attempts(), now, null, null, delivered ? now : null, now));
+			repository.logDelivery(cur.id(), cur.attempts(), status.name(), null, now);
+		}));
 		metrics.counter("anadepot.notifications", "result", delivered ? "sent" : "captured", "type", n.type().name()).increment();
 	}
 
@@ -130,6 +133,7 @@ public class NotificationDispatcher {
 	private void settleFinal(Notification n, Instant now, NotificationStatus status, String code) {
 		var saved = tx.execute(s -> repository.findForUpdate(n.id()).filter(cur -> ours(cur, n)).map(cur -> {
 			repository.save(cur.with(status, cur.attempts(), now, code, now, null, now));
+			repository.logDelivery(cur.id(), cur.attempts(), status.name(), code, now);
 			return status;
 		}).orElse(null));
 		if (saved != null) {
@@ -148,6 +152,7 @@ public class NotificationDispatcher {
 			var status = dead ? NotificationStatus.DEAD : NotificationStatus.RETRY;
 			var at = dead ? now : now.plus(retry.delayAfter(cur.attempts(), null, () -> ThreadLocalRandom.current().nextDouble()));
 			repository.save(cur.with(status, cur.attempts(), at, f.code(), now, null, now));
+			repository.logDelivery(cur.id(), cur.attempts(), status.name(), f.code(), now);
 			return status;
 		}).orElse(null));
 		if (next != null) {

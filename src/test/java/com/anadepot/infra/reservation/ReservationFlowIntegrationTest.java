@@ -60,12 +60,10 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void aSingleReservationCanHoldTheSameProductInBothCurrenciesAgainstOneStockPosition() {
+	void oneReservationUsesExactlyOneCurrency() {
 		var product = stockedMattress(10);
-		var r = submit(key(), line(product, 2, SupportedCurrency.HTG), line(product, 3, SupportedCurrency.USD));
-		assertThat(inventory.get(product.id(), null).reserved()).isEqualTo(5);
-		assertThat(r.totals().get(SupportedCurrency.HTG)).isEqualTo(htg("50000.00"));
-		assertThat(r.totals().get(SupportedCurrency.USD)).isEqualTo(usd("540.00"));
+		assertThatThrownBy(() -> submit(key(), line(product, 2, SupportedCurrency.HTG), line(product, 3, SupportedCurrency.USD))).extracting("code").isEqualTo("mixed_currency");
+		assertThat(inventory.get(product.id(), null).reserved()).isZero();
 	}
 
 	@Test
@@ -83,13 +81,14 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 	void mixedCurrencyReservationHasSeparateTotalsAndPriceSnapshots() {
 		var a = stockedMattress(20);
 		var b = stockedMattress(20);
-		var r = submit(key(), line(a, 5, SupportedCurrency.HTG), line(b, 2, SupportedCurrency.USD));
+		var r = submit(key(), line(a, 5, SupportedCurrency.HTG));
+		var usdReservation = submit(key(), line(b, 2, SupportedCurrency.USD));
 
-		assertThat(r.totals().currencies()).containsExactly(SupportedCurrency.HTG, SupportedCurrency.USD);
+		assertThat(r.totals().currencies()).containsExactly(SupportedCurrency.HTG);
 		assertThat(r.totals().get(SupportedCurrency.HTG)).isEqualTo(htg("115000.00")); // 5 x 23000 (wholesale tier)
-		assertThat(r.totals().get(SupportedCurrency.USD)).isEqualTo(usd("360.00"));    // 2 x 180 (retail)
+		assertThat(usdReservation.totals().get(SupportedCurrency.USD)).isEqualTo(usd("360.00"));    // 2 x 180 (retail), its own reservation
 		var htgLine = r.lines().get(0);
-		var usdLine = r.lines().get(1);
+		var usdLine = usdReservation.lines().get(0);
 		assertThat(htgLine.pricingKind()).isEqualTo(PricingKind.WHOLESALE);
 		assertThat(htgLine.tierMinQuantity()).isEqualTo(5);
 		assertThat(htgLine.unitPrice()).isEqualTo(htg("23000.00"));
@@ -102,7 +101,7 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 		assertThat(reloaded.totals()).isEqualTo(r.totals());
 		assertThat(reloaded.pickupSnapshotJson()).contains("pickup snapshot");
 		assertThat(reloaded.status()).isEqualTo(ReservationStatus.PENDING_REVIEW);
-		assertThat(reloaded.reference()).matches("ANA-[A-Z2-9]{6}");
+		assertThat(reloaded.reference()).matches("ANA-[A-Z2-9]{10}");
 	}
 
 	@Test
@@ -151,21 +150,16 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void eachPaymentSettlesOnlyItsOwnCurrencyAndCollectionNeedsAllOfThem() {
 		var product = stockedMattress(20);
-		var r = submit(key(), line(product, 2, SupportedCurrency.HTG), line(product, 5, SupportedCurrency.USD)); // 50000 HTG + 5 x 165 = 825 USD
+		var r = submit(key(), line(product, 2, SupportedCurrency.HTG)); // 50000 HTG
 		ready(r);
 
-		pay(r.id(), htg("50000.00"));
+		pay(r.id(), htg("20000.00"));
 		var afterHtg = reservations.get(r.id());
-		assertThat(afterHtg.balances().get(SupportedCurrency.HTG).due()).isEqualTo(htg("0.00"));
-		assertThat(afterHtg.balances().get(SupportedCurrency.USD).due()).isEqualTo(usd("825.00"));
+		assertThat(afterHtg.balances().get(SupportedCurrency.HTG).due()).isEqualTo(htg("30000.00"));
 		assertThat(afterHtg.paymentStatus()).isEqualTo(PaymentStatus.PARTIAL);
 		assertThatThrownBy(() -> reservations.collect(r.id(), staff, null)).extracting("code").isEqualTo("payment_required");
 
-		pay(r.id(), usd("400.00"));
-		assertThat(reservations.get(r.id()).balances().get(SupportedCurrency.USD).due()).isEqualTo(usd("425.00"));
-		assertThatThrownBy(() -> reservations.collect(r.id(), staff, null)).extracting("code").isEqualTo("payment_required");
-
-		pay(r.id(), usd("425.00"));
+		pay(r.id(), htg("30000.00"));
 		assertThat(reservations.get(r.id()).paymentStatus()).isEqualTo(PaymentStatus.PAID);
 		assertThat(payments.reconcile(r.id()).consistent()).isTrue();
 
@@ -176,10 +170,9 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void collectingDeductsPhysicalStockOnceAndRecordsASaleMovement() {
 		var product = stockedMattress(10);
-		var r = submit(key(), line(product, 3, SupportedCurrency.HTG), line(product, 2, SupportedCurrency.USD));
+		var r = submit(key(), line(product, 5, SupportedCurrency.HTG));
 		ready(r);
-		pay(r.id(), htg("75000.00"));
-		pay(r.id(), usd("360.00"));
+		pay(r.id(), htg("115000.00"));
 		assertThat(inventory.get(product.id(), null).onHand()).isEqualTo(10);
 
 		reservations.collect(r.id(), staff, null);
@@ -260,8 +253,8 @@ class ReservationFlowIntegrationTest extends AbstractIntegrationTest {
 	void reservedStockAlwaysMatchesTheOpenReservations() {
 		var product = stockedMattress(30);
 		var a = submit(key(), line(product, 5, SupportedCurrency.HTG));
-		var b = submit(key(), line(product, 6, SupportedCurrency.USD));
-		submit(key(), line(product, 7, SupportedCurrency.HTG));
+		var b = submitAsCustomer(key(), line(product, 6, SupportedCurrency.USD));
+		submitAsCustomer(key(), line(product, 7, SupportedCurrency.HTG));
 		reservations.reject(a.id(), staff, RejectReason.CANNOT_FULFILL, null, null);
 		ready(b);
 		pay(b.id(), usd("990.00"));   // 6 x 165

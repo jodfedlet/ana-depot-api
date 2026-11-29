@@ -25,6 +25,10 @@ class StaffMemberEntity {
 	String note;
 	UUID updatedBy;
 	Instant updatedAt;
+	/** LOCAL (this application) or IDENTITY (kept up to date from the identity provider's trusted role list). */
+	@Column(length = 8)
+	String managedBy = "LOCAL";
+	Instant identitySyncedAt;
 
 	protected StaffMemberEntity() {
 	}

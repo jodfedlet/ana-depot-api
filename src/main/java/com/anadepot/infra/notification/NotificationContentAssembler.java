@@ -1,5 +1,6 @@
 package com.anadepot.infra.notification;
 
+import com.anadepot.core.customer.repository.AccountIdentityRepository;
 import com.anadepot.core.notification.model.Notification;
 import com.anadepot.core.notification.model.NotificationType;
 import com.anadepot.core.payment.model.PaymentMethod;
@@ -11,6 +12,7 @@ import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.model.ReservationStatus;
 import com.anadepot.core.reservation.repository.ReservationRepository;
 import com.anadepot.core.settings.model.PickupSettings;
+import com.anadepot.core.staff.repository.StaffRepository;
 import com.anadepot.core.settings.service.StoreSettingsService;
 import com.anadepot.infra.persistence.Json;
 import java.util.ArrayList;
@@ -36,9 +38,13 @@ class NotificationContentAssembler {
 	private final StoreSettingsService settings;
 	private final OnlinePaymentService online;
 	private final MailProperties mail;
+	private final AccountIdentityRepository accounts;
+	private final StaffRepository staff;
 
 	NotificationContentAssembler(ReservationRepository reservations, PaymentAdminService payments, PaymentAttemptRepository attempts, StoreSettingsService settings,
-			OnlinePaymentService online, MailProperties mail) {
+			OnlinePaymentService online, MailProperties mail, AccountIdentityRepository accounts, StaffRepository staff) {
+		this.accounts = accounts;
+		this.staff = staff;
 		this.reservations = reservations;
 		this.payments = payments;
 		this.attempts = attempts;
@@ -49,6 +55,9 @@ class NotificationContentAssembler {
 
 	@Transactional(readOnly = true)
 	Assembled assemble(Notification n) {
+		if (n.type().isAccount()) {
+			return assembleAccount(n);
+		}
 		var r = reservations.findById(n.reservationId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
 		var locale = "ht".equals(n.locale()) ? "ht" : "fr";
 		var sentence = expectedStatus(n.type());
@@ -101,6 +110,30 @@ class NotificationContentAssembler {
 		var view = new EmailView(locale, r.reference(), firstName, EmailFormat.date(r.createdAt(), locale), lines, totals, balances, pickup, trackUrl, reasonKey(n.type(), r), paymentList, payment,
 				attempt, cardAvailable, pickupOpen, support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
 		return new Assembled(view, r.contact().email());
+	}
+
+	/**
+	 * An account message: the address and the name come from the person's account at send time (never stored in the queue). A welcome that announces a staff role is only true while
+	 * that role is still held; otherwise it is SUPERSEDED, not sent.
+	 */
+	private Assembled assembleAccount(Notification n) {
+		var account = accounts.find(n.accountId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
+		var locale = "ht".equals(n.locale()) ? "ht" : "fr";
+		String roleKey = null;
+		String path = "/account";
+		if (n.type() == NotificationType.STAFF_WELCOME || n.type() == NotificationType.ADMIN_WELCOME) {
+			var member = staff.findMember(n.accountId()).filter(m -> m.active()).orElseThrow(() -> new MailFailure("state_changed", true, null));
+			roleKey = "email.role." + member.role().name();
+			path = "/admin";
+		}
+		var base = mail.webBaseUrl() == null ? "" : mail.webBaseUrl().strip().replaceAll("/+$", "");
+		var action = base.isEmpty() ? null : base + "/" + locale + path;
+		var pickup = settings.getPickup();
+		var location = pickup.availability() == PickupSettings.Availability.AVAILABLE ? pickup.location() : null;
+		var support = new EmailView.Support(location == null ? null : location.email(), location == null ? null : location.phone());
+		var name = account.displayName() == null ? "" : account.displayName().strip();
+		var view = EmailView.account(locale, name, roleKey, action, support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName());
+		return new Assembled(view, account.email());
 	}
 
 	/** The reservation status a message may only be sent for; null = any (payment messages describe money, not the reservation state). */

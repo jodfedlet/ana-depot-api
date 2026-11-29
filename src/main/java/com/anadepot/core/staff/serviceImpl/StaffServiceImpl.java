@@ -124,6 +124,7 @@ public class StaffServiceImpl implements StaffService {
 		return tx.inTransaction(() -> {
 			var activeNow = staff.lockActiveMembers();
 			var member = staff.findMember(userId).orElseThrow(() -> new NotFoundException("Staff member", userId));
+			requireLocallyManaged(member);
 			if (member.active() == active) {
 				return member;
 			}
@@ -147,6 +148,7 @@ public class StaffServiceImpl implements StaffService {
 		return tx.inTransaction(() -> {
 			var activeNow = staff.lockActiveMembers();
 			var member = staff.findMember(userId).orElseThrow(() -> new NotFoundException("Staff member", userId));
+			requireLocallyManaged(member);
 			if (member.role() == role) {
 				return member;
 			}
@@ -157,6 +159,13 @@ public class StaffServiceImpl implements StaffService {
 			audit.record(AuditEvent.of("STAFF_ROLE_CHANGED", "staff_member", userId, by, Map.of("role", member.role().name()), Map.of("role", role.name()), null));
 			return saved;
 		});
+	}
+
+	/** An identity-managed member's access is decided where the role is assigned; changing it here would be undone by the next synchronization, so it is refused. */
+	private static void requireLocallyManaged(StaffMember member) {
+		if (member.externallyManaged()) {
+			throw new DomainRuleViolation("managed_by_identity_provider", "This person's administrator access is managed in the sign-in provider's dashboard. Change the role there.");
+		}
 	}
 
 	private String newCode() {

@@ -58,7 +58,7 @@ class EmailRenderer {
 		var ctx = new Context(locale);
 		ctx.setVariable("v", view);
 		var key = key(type);
-		var subject = messages.getMessage("email." + key + ".subject", new Object[] { view.reference() }, locale);
+		var subject = messages.getMessage("email." + key + ".subject", new Object[] { view.reference() == null ? view.brandName() : view.reference() }, locale);
 		var html = "<!DOCTYPE html>\n" + engine.process("html/" + type.template(), ctx);
 		var text = engine.process("text/" + type.template(), ctx);
 		return new Rendered(subject, html, text.strip() + "\n");
@@ -79,6 +79,10 @@ class EmailRenderer {
 			case PAYMENT_RECEIVED -> "paymentReceived";
 			case PAYMENT_FAILED -> "paymentFailed";
 			case CHECKOUT_EXPIRED -> "checkoutExpired";
+			case CUSTOMER_WELCOME -> "customerWelcome";
+			case STAFF_WELCOME -> "staffWelcome";
+			case ADMIN_WELCOME -> "adminWelcome";
+			case ACCOUNT_INVITATION -> "accountInvitation";
 		};
 	}
 }

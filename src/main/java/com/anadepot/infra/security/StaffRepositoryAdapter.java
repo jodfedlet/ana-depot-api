@@ -47,6 +47,8 @@ class StaffRepositoryAdapter implements StaffRepository {
 		e.note = member.note();
 		e.updatedBy = member.updatedBy();
 		e.updatedAt = member.updatedAt();
+		e.managedBy = member.externallyManaged() ? "IDENTITY" : "LOCAL";
+		e.identitySyncedAt = member.identitySyncedAt();
 		return toDomain(members.saveAndFlush(e));
 	}
 
@@ -83,7 +85,7 @@ class StaffRepositoryAdapter implements StaffRepository {
 	}
 
 	private static StaffMember toDomain(StaffMemberEntity e) {
-		return new StaffMember(e.userId, e.active, e.role, e.grantedBy, e.grantedAt, e.note, e.updatedBy, e.updatedAt);
+		return new StaffMember(e.userId, e.active, e.role, e.grantedBy, e.grantedAt, e.note, e.updatedBy, e.updatedAt, "IDENTITY".equals(e.managedBy), e.identitySyncedAt);
 	}
 
 	private static StaffInvitation toDomain(StaffInvitationEntity e) {

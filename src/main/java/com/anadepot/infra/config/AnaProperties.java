@@ -37,7 +37,8 @@ public record AnaProperties(
 
 	/** {@code limits}: operation name -> limit. Unknown operations fall back to {@code defaultLimit}. */
 	public record RateLimit(@DefaultValue("true") boolean enabled, List<String> trustedProxies,
-			@DefaultValue Limit defaultLimit, Map<String, Limit> limits, @DefaultValue("PT1H") Duration cleanupRetention) {
+			@DefaultValue Limit defaultLimit, Map<String, Limit> limits, @DefaultValue("PT1H") Duration cleanupRetention,
+			@DefaultValue("false") boolean behindProxy, String serverToken) {
 	}
 
 	public record Limit(@DefaultValue("120") int maxRequests, @DefaultValue("PT1M") Duration window) {
@@ -46,9 +47,9 @@ public record AnaProperties(
 	/**
 	 * What a Supabase access token must carry. {@code jwtIssuer}: {@code https://<project-ref>.supabase.co/auth/v1}; when empty it is derived from
 	 * {@code supabaseUrl} (the project URL) + {@code /auth/v1}; when both are empty every token is rejected. {@code jwksUri}: optional override of
-	 * the key-set URL (default {@code <issuer>/.well-known/jwks.json}). {@code bootstrapAdminSubject}: see docs/auth.md.
+	 * the key-set URL (default {@code <issuer>/.well-known/jwks.json}).
 	 */
-	public record Security(String supabaseUrl, String jwtIssuer, String jwksUri, @DefaultValue("authenticated") String jwtAudience, String bootstrapAdminSubject) {
+	public record Security(String supabaseUrl, String jwtIssuer, String jwksUri, @DefaultValue("authenticated") String jwtAudience) {
 
 		public String effectiveIssuer() {
 			if (jwtIssuer != null && !jwtIssuer.isBlank()) {

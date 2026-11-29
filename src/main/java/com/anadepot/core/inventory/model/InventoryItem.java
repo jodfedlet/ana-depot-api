@@ -40,7 +40,7 @@ public record InventoryItem(UUID id, UUID productId, UUID variantId, boolean tra
 			return this;
 		}
 		if (quantity > available()) {
-			throw new DomainRuleViolation("insufficient_stock", "Only " + available() + " available, " + quantity + " requested");
+			throw new DomainRuleViolation("insufficient_stock", "Not enough stock is available for this product");
 		}
 		return new InventoryItem(id, productId, variantId, tracked, lowStockThreshold, onHand, reserved + quantity);
 	}

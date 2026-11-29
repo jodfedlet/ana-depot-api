@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /**
  * Turns a VERIFIED token into the application's authentication: identity comes from the token ({@code sub}), what the
  * person may do comes from OUR database. A suspended account ({@code user_accounts}) gets {@link #ACCOUNT_SUSPENDED} and nothing else. Everyone with a valid token gets {@code AUTHENTICATED}; an active staff member also gets {@code STAFF}, {@code STAFF_ROLE_<role>} and one {@code PERM_<permission>} per
- * permission of their role (D14). Claims such as {@code role}, {@code app_metadata} or {@code user_metadata} are ignored.
+ * permission of their role (D14). Claims such as {@code role} or {@code user_metadata} are ignored; the ONE trusted exception is {@code app_metadata.roles}, which {@link AuthenticatedUserSynchronizer} applies to the staff table (always, no switch) BEFORE the lookup below, so the table stays the only thing consulted here.
  *
  * With {@code ana.staff.require-mfa} an active staff member whose session has not completed a second factor ({@code aal} is not {@code aal2}; the claim is part of the signed token, not
  * user-editable metadata) gets {@code MFA_REQUIRED} instead of {@code STAFF}: they can sign in, enroll, verify or redeem a recovery code, and nothing else. A session that redeemed a recovery code
@@ -46,8 +46,10 @@ public class StaffAuthoritiesConverter implements Converter<Jwt, AbstractAuthent
 	private final StaffProperties properties;
 	private final StaffRecoveryService recovery;
 	private final AccountSettingsRepository accounts;
+	private final AuthenticatedUserSynchronizer synchronizer;
 
-	StaffAuthoritiesConverter(StaffDirectory staff, StaffProperties properties, StaffRecoveryService recovery, AccountSettingsRepository accounts) {
+	StaffAuthoritiesConverter(StaffDirectory staff, StaffProperties properties, StaffRecoveryService recovery, AccountSettingsRepository accounts, AuthenticatedUserSynchronizer synchronizer) {
+		this.synchronizer = synchronizer;
 		this.staff = staff;
 		this.accounts = accounts;
 		this.properties = properties;
@@ -62,6 +64,7 @@ public class StaffAuthoritiesConverter implements Converter<Jwt, AbstractAuthent
 			return new JwtAuthenticationToken(jwt, authorities, jwt.getSubject());
 		}
 		authorities.add(new SimpleGrantedAuthority(AUTHENTICATED));
+		synchronizer.synchronize(jwt);   // only a verified token of an account that is not suspended reaches this point: account, address and trusted role are brought in line BEFORE the lookup below
 		staff.activeRole(UUID.fromString(jwt.getSubject())).ifPresent(role -> {
 			if (properties.requireMfa() && !"aal2".equals(jwt.getClaimAsString("aal"))) {
 				// no second factor in this session: only a recovery code redeemed by THIS session (and still within its time) stands in for it

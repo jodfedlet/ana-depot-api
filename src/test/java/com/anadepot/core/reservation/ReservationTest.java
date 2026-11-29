@@ -180,11 +180,14 @@ class ReservationTest {
 	}
 
 	@Test
-	void expiryOnlyFromConfirmedOrReady() {
-		assertThatThrownBy(() -> mixed().expire(Actor.system(), now)).extracting("code").isEqualTo("invalid_status");
+	void pendingConfirmedAndReadyReservationsCanExpire_aFinishedOneCannot() {
+		var pending = mixed();
+		pending.expire(Actor.system(), now);
+		assertThat(pending.status()).isEqualTo(ReservationStatus.EXPIRED);
 		var r = readyMixed();
 		r.expire(Actor.system(), now);
 		assertThat(r.status()).isEqualTo(ReservationStatus.EXPIRED);
+		assertThatThrownBy(() -> r.expire(Actor.system(), now)).extracting("code").isEqualTo("invalid_status");
 	}
 
 	@Test

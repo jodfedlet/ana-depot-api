@@ -17,10 +17,12 @@ class PublicCatalogAssembler {
 
 	private final CatalogService catalog;
 	private final InventoryService inventory;
+	private final int defaultLowStock;
 
-	PublicCatalogAssembler(CatalogService catalog, InventoryService inventory) {
+	PublicCatalogAssembler(CatalogService catalog, InventoryService inventory, InventoryPublicProperties inventoryPublic) {
 		this.catalog = catalog;
 		this.inventory = inventory;
+		this.defaultLowStock = inventoryPublic.publicLowStockThreshold();
 	}
 
 	@Transactional(readOnly = true)
@@ -38,7 +40,7 @@ class PublicCatalogAssembler {
 		Map<UUID, List<com.anadepot.core.inventory.model.InventoryItem>> stock = inventory.positionsOf(products.stream().map(Product::id).toList());
 		return products.stream().map(p -> {
 			Category c = categories.get(p.categoryId());
-			return ProductDtos.ProductResponse.of(p, c == null ? null : c.slug(), stock.getOrDefault(p.id(), List.of()));
+			return ProductDtos.ProductResponse.of(p, c == null ? null : c.slug(), stock.getOrDefault(p.id(), List.of()), defaultLowStock);
 		}).toList();
 	}
 }

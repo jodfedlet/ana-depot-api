@@ -157,7 +157,8 @@ public final class Reservation {
 	}
 
 	public void expire(Actor actor, Instant now) {
-		require(status == ReservationStatus.CONFIRMED || status == ReservationStatus.READY_FOR_PICKUP, "Only a confirmed or ready reservation can expire");
+		require(status == ReservationStatus.PENDING_REVIEW || status == ReservationStatus.CONFIRMED || status == ReservationStatus.READY_FOR_PICKUP,
+				"Only a pending, confirmed or ready reservation can expire");
 		move(ReservationStatus.EXPIRED, "EXPIRED", null, now, actor);
 	}
 

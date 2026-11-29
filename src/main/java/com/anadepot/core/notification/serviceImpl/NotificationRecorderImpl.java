@@ -44,6 +44,6 @@ public class NotificationRecorderImpl implements NotificationRecorder {
 		}
 		var id = UUID.randomUUID();
 		notifications.insertIfAbsent(new Notification(id, UUID.randomUUID(), r.dedupeKey(), r.type(), r.reservationId(), r.paymentId(), r.attemptId(), r.locale() == null ? "fr" : r.locale(),
-				hint, hash, status, 0, now, null, null, null, now, now, null));
+				hint, hash, status, 0, now, null, null, null, now, now, null, r.accountId()));
 	}
 }

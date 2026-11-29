@@ -1,0 +1,111 @@
+# Ana Dépôt API: test, build and publish the container image to GitHub Container Registry (GHCR) with the DEV tag.
+# Operator guide (repository settings, package visibility, how Azure Container Apps pulls the private image): docs/deployment/ghcr-image-dev.md
+#
+#   push to main / manual run  ->  mvn verify  ->  docker build (Dockerfile)  ->  docker push ghcr.io/<owner>/ana-depot-api:dev and :dev-<commit SHA>
+#
+# This workflow ONLY publishes an image. It deploys nothing and creates no cloud resource. It authenticates to GHCR with the workflow's own GITHUB_TOKEN
+# (no personal access token, no stored secret). The image contains no configuration: DEV values are injected as environment variables by the platform that runs it.
+
+name: Publish API image (dev)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One publication at a time: a newer push waits instead of cancelling a push half way through.
+concurrency:
+  group: publish-image-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Maven verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 25
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      # The integration tests start PostgreSQL and MinIO with Testcontainers; the GitHub-hosted runner provides Docker.
+      - name: Run the test suite
+        run: ./mvnw -B -ntp verify
+
+  image:
+    name: Build image, publish to GHCR
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write   # lets GITHUB_TOKEN push the package; nothing else is granted
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # GHCR image names must be lowercase; the owner and repository names may not be.
+      - name: Name the image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMAGE=ghcr.io/${owner}/ana-depot-api" >> "${GITHUB_ENV}"
+
+      # The Dockerfile labels the image with its source repository (this also links the package to the repository in GitHub) and the exact commit.
+      - name: Build the image
+        run: |
+          docker build \
+            --build-arg "IMAGE_SOURCE=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --tag "${IMAGE}:dev" \
+            --tag "${IMAGE}:dev-${GITHUB_SHA}" \
+            .
+
+      # Cheap guards that the image is what the documentation promises: not root, and no .env or key file inside.
+      - name: Check the image
+        run: |
+          uid="$(docker run --rm --entrypoint id "${IMAGE}:dev" -u)"
+          test "${uid}" = "10001" || { echo "::error::The image runs as uid ${uid}, expected 10001 (non-root)."; exit 1; }
+          # /app only: the operating system's own certificate links (/etc/ssl) are not ours.
+          if docker run --rm --entrypoint sh "${IMAGE}:dev" -c 'find /app \( -name ".env" -o -name ".env.*" -o -name "*.env" -o -name "signing_key.json" -o -name "*.pem" -o -name "*.key" \) | grep -q .'; then
+            echo "::error::The application directory contains an env, key or certificate file."; exit 1
+          fi
+          echo "Image runs as uid ${uid} and carries no env or key files."
+
+      # Only the main branch publishes. A manual run from another branch still builds and checks the image, and stops here.
+      - name: Sign in to GHCR
+        if: github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${REGISTRY_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Push the image
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker push "${IMAGE}:dev-${GITHUB_SHA}"
+          docker push "${IMAGE}:dev"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### API image (dev)"
+            echo "- Image: \`${IMAGE}\`"
+            echo "- Tags: \`dev\` (moves with every publication), \`dev-${GITHUB_SHA}\` (this commit, never moves)"
+            echo "- Published: \`${{ github.ref == 'refs/heads/main' }}\`"
+            echo "- Visibility is a package setting, not something this workflow changes: check that the package is **Private** (docs/deployment/ghcr-image-dev.md)."
+          } >> "${GITHUB_STEP_SUMMARY}"

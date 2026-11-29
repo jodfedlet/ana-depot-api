@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/reservations")
 class ReservationController {
 
-	private static final Pattern REFERENCE = Pattern.compile("ANA-[A-Z2-9]{6}");
+	private static final Pattern REFERENCE = Pattern.compile("ANA-[A-Z2-9]{6,12}");
 	private static final String NOT_FOUND_CODE = "reservation_not_found";
 	private static final String NOT_FOUND_MESSAGE = "No reservation matches this reference and phone number.";
 
@@ -63,7 +63,7 @@ class ReservationController {
 	 * malformed reference and a wrong phone number all produce the SAME 404, so the endpoint cannot be used to find which references exist.
 	 */
 	@PostMapping("/lookup")
-	CustomerReservationView lookup(@RequestBody LookupRequest body) {
+	CustomerReservationView lookup(@RequestBody LookupRequest body, Authentication authentication) {
 		var issues = new java.util.ArrayList<FieldIssue>();
 		if (body == null || body.reference() == null || body.reference().isBlank()) {
 			issues.add(new FieldIssue("reference", "required"));
@@ -82,12 +82,17 @@ class ReservationController {
 		if (!REFERENCE.matcher(reference).matches()) {
 			throw notFound();
 		}
-		// a second throttle keyed by the reference itself, whoever asks and whether or not it exists (no oracle)
-		var decision = limiter.check("reservation.lookup.reference", "ref:" + reference);
-		if (!decision.allowed()) {
-			throw new RateLimitExceededException(decision.retryAfter());
+		// Failed attempts only, and only for anonymous callers. A correct phone (or a signed-in session) must not lock the customer out.
+		boolean anonymous = anonymous(authentication);
+		guardReference(reference, anonymous);
+		var found = reservations.lookup(reference, body.phone());
+		if (found.isEmpty()) {
+			if (anonymous) {
+				limiter.check("reservation.lookup.reference", "ref:" + reference);
+			}
+			throw notFound();
 		}
-		return reservations.lookup(reference, body.phone()).map(views::detail).orElseThrow(ReservationController::notFound);
+		return views.detail(found.get());
 	}
 
 	record CancelRequest(String reference, String phone, String reason) {
@@ -128,15 +133,29 @@ class ReservationController {
 		if (!REFERENCE.matcher(reference).matches()) {
 			throw notFound();
 		}
-		var decision = limiter.check("reservation.lookup.reference", "ref:" + reference);
-		if (!decision.allowed()) {
-			throw new RateLimitExceededException(decision.retryAfter());
-		}
+		boolean anonymous = anonymous(authentication);
+		guardReference(reference, anonymous);
 		try {
 			return views.detail(reservations.cancelByCustomer(reference, body.phone(), Actors.customerOrGuest(authentication), body.reason()));
 		} catch (NotFoundException e) {
+			if (anonymous) {
+				limiter.check("reservation.lookup.reference", "ref:" + reference);
+			}
 			throw notFound();   // whatever was not found (reference or phone), the answer is identical
 		}
+	}
+
+	/** Already-full windows refuse the attempt. The attempt itself is counted only when it fails, by the caller. */
+	private void guardReference(String reference, boolean anonymous) {
+		if (anonymous && limiter.atLimit("reservation.lookup.reference", "ref:" + reference)) {
+			var decision = limiter.check("reservation.lookup.reference", "ref:" + reference);
+			throw new RateLimitExceededException(decision.retryAfter().isZero() ? java.time.Duration.ofSeconds(1) : decision.retryAfter());
+		}
+	}
+
+	private static boolean anonymous(Authentication authentication) {
+		return authentication == null || !authentication.isAuthenticated()
+				|| authentication instanceof org.springframework.security.authentication.AnonymousAuthenticationToken;
 	}
 
 	static NotFoundException notFound() {

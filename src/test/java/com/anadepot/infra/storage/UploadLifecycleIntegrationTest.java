@@ -37,6 +37,7 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 	/** In-memory object store for tests. Real adapters (Supabase Storage / S3) live in infra when a provider is chosen. */
 	static class FakeObjectStorage implements ObjectStorage {
 		final Map<String, StoredObject> objects = new ConcurrentHashMap<>();
+		final Map<String, byte[]> bodies = new ConcurrentHashMap<>();
 		final Map<String, PresignedUpload> presigned = new ConcurrentHashMap<>();
 		int deletes;
 
@@ -53,8 +54,20 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 		}
 
 		@Override
+		public Optional<byte[]> read(String objectKey) {
+			return Optional.ofNullable(bodies.get(objectKey));
+		}
+
+		@Override
+		public void put(String objectKey, byte[] body, String contentType) {
+			bodies.put(objectKey, body);
+			objects.put(objectKey, new StoredObject(body.length, contentType, java.util.Arrays.copyOf(body, Math.min(16, body.length))));
+		}
+
+		@Override
 		public void delete(String objectKey) {
 			objects.remove(objectKey);
+			bodies.remove(objectKey);
 			deletes++;
 		}
 
@@ -65,6 +78,7 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 
 		/** What the browser does with the presigned URL. */
 		void clientUploads(String key, String contentType, byte[] bytes, long reportedSize) {
+			bodies.put(key, bytes);
 			objects.put(key, new StoredObject(reportedSize, contentType, java.util.Arrays.copyOf(bytes, Math.min(16, bytes.length))));
 		}
 	}
@@ -79,6 +93,14 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1};
+
+	/** A real, tiny JPEG the sanitizer can decode. The constant above is only a signature. */
+	static byte[] realJpeg() throws java.io.IOException {
+		var image = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		var out = new java.io.ByteArrayOutputStream();
+		javax.imageio.ImageIO.write(image, "jpeg", out);
+		return out.toByteArray();
+	}
 	static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
 
 	@Autowired UploadService uploads;
@@ -133,15 +155,16 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 	// ---------------------------------------------------------------- completion
 
 	@Test
-	void aVerifiedUploadIsAttachedToTheProductAndCompletionIsRepeatable() {
+	void aVerifiedUploadIsAttachedToTheProductAndCompletionIsRepeatable() throws Exception {
 		var p = aProduct();
-		var ticket = uploads.requestProductImage(p.id(), "image/jpeg", 100, staff, key());
-		storage.clientUploads(ticket.intent().objectKey(), "image/jpeg", JPEG, 100);
+		var jpeg = realJpeg();
+		var ticket = uploads.requestProductImage(p.id(), "image/jpeg", jpeg.length, staff, key());
+		storage.clientUploads(ticket.intent().objectKey(), "image/jpeg", jpeg, jpeg.length);
 
 		var done = uploads.completeProductImage(ticket.intent().id(), staff);
 
 		assertThat(done.status()).isEqualTo(UploadStatus.VERIFIED);
-		assertThat(done.verifiedSize()).isEqualTo(100);
+		assertThat(done.verifiedSize()).isPositive().isLessThanOrEqualTo(jpeg.length);
 		var images = catalog.getProduct(p.id()).images();
 		assertThat(images).hasSize(1);
 		assertThat(images.getFirst().url()).isEqualTo("https://cdn.test/" + ticket.intent().objectKey());
@@ -196,8 +219,9 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void simultaneousCompletionsAttachTheImageOnce() throws Exception {
 		var p = aProduct();
-		var ticket = uploads.requestProductImage(p.id(), "image/jpeg", 100, staff, key());
-		storage.clientUploads(ticket.intent().objectKey(), "image/jpeg", JPEG, 100);
+		var jpeg = realJpeg();
+		var ticket = uploads.requestProductImage(p.id(), "image/jpeg", jpeg.length, staff, key());
+		storage.clientUploads(ticket.intent().objectKey(), "image/jpeg", jpeg, jpeg.length);
 		var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
 		var futures = new java.util.ArrayList<java.util.concurrent.Future<UploadStatus>>();
 		for (int i = 0; i < 6; i++) {

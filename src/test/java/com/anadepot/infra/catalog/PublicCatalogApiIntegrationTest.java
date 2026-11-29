@@ -80,11 +80,12 @@ class PublicCatalogApiIntegrationTest extends ApiTestSupport {
 		var p = stocked(product("Matelas", "Matla", "Marque", ProductStatus.ACTIVE, List.of(), List.of(),
 				price(htg("25000.00"), null, 1, tier(5, htg("23000.00"))), price(usd("180.00"), null, 1, tier(5, usd("165.00")))), 10, null);
 		ensurePickupAvailable();
-		submit(key(), line(p, 3, SupportedCurrency.HTG), line(p, 2, SupportedCurrency.USD));              // 5 reserved across both currencies
+		submit(key(), line(p, 3, SupportedCurrency.HTG));
+		submit(key(), line(p, 2, SupportedCurrency.USD));                                  // 5 reserved across both currencies, two reservations
 
 		var body = get("/api/v1/products/" + p.id(), null).andExpect(status().isOk())
 				.andExpect(jsonPath("$.availability").value("IN_STOCK"))
-				.andExpect(jsonPath("$.availableQuantity").value(5))                       // 10 - 5, shared by HTG and USD
+				.andExpect(jsonPath("$.availableQuantity").doesNotExist())
 				.andExpect(jsonPath("$.categorySlug").value(slug()))
 				.andExpect(jsonPath("$.prices.length()").value(2))
 				.andReturn().getResponse().getContentAsString();
@@ -98,19 +99,19 @@ class PublicCatalogApiIntegrationTest extends ApiTestSupport {
 	void availabilityStatesOutOfStockUntrackedLowOnlyWithASellerThresholdAndPerVariant() throws Exception {
 		freshCategory();
 		var out = stocked(product("Epuise", "Fini", null, ProductStatus.ACTIVE, List.of(), List.of(), price(htg("10.00"), null, 1)), 0, null);
-		get("/api/v1/products/" + out.id(), null).andExpect(jsonPath("$.availability").value("OUT_OF_STOCK")).andExpect(jsonPath("$.availableQuantity").value(0));
+		get("/api/v1/products/" + out.id(), null).andExpect(jsonPath("$.availability").value("OUT_OF_STOCK")).andExpect(jsonPath("$.availableQuantity").doesNotExist());
 
 		var untracked = product("Sur commande", "Sou kòmand", null, ProductStatus.ACTIVE, List.of(), List.of(), price(htg("10.00"), null, 1));
 		inventory.register(untracked.id(), null, false, 0, null, null);
-		get("/api/v1/products/" + untracked.id(), null).andExpect(jsonPath("$.availability").value("UNTRACKED_AVAILABLE")).andExpect(jsonPath("$.availableQuantity").doesNotExist());
+		get("/api/v1/products/" + untracked.id(), null).andExpect(jsonPath("$.availability").value("IN_STOCK")).andExpect(jsonPath("$.availableQuantity").doesNotExist());
 
 		var noStockRow = product("Sans stock", "San stòk", null, ProductStatus.ACTIVE, List.of(), List.of(), price(htg("10.00"), null, 1));
 		get("/api/v1/products/" + noStockRow.id(), null).andExpect(jsonPath("$.availability").value("OUT_OF_STOCK"));   // cannot be reserved
 
 		var withThreshold = stocked(product("Presque fini", "Prèske fini", null, ProductStatus.ACTIVE, List.of(), List.of(), price(htg("10.00"), null, 1)), 4, 5);
-		get("/api/v1/products/" + withThreshold.id(), null).andExpect(jsonPath("$.availability").value("LOW_STOCK")).andExpect(jsonPath("$.availableQuantity").value(4));
+		get("/api/v1/products/" + withThreshold.id(), null).andExpect(jsonPath("$.availability").value("LOW_STOCK")).andExpect(jsonPath("$.availableQuantity").doesNotExist());
 		var noThreshold = stocked(product("Peu mais ok", "Ti kras", null, ProductStatus.ACTIVE, List.of(), List.of(), price(htg("10.00"), null, 1)), 1, null);
-		get("/api/v1/products/" + noThreshold.id(), null).andExpect(jsonPath("$.availability").value("IN_STOCK"));        // no policy invented
+		get("/api/v1/products/" + noThreshold.id(), null).andExpect(jsonPath("$.availability").value("LOW_STOCK"));        // store default threshold, still no quantity
 
 		var v1 = TestData.variant(unique("V"), Map.of(fx.sizeAttribute(), fx.sizeS()), Map.of(SupportedCurrency.HTG, htg("12.00")));
 		var v2 = TestData.variant(unique("V"), Map.of(fx.sizeAttribute(), fx.sizeL()), Map.of());
@@ -118,9 +119,10 @@ class PublicCatalogApiIntegrationTest extends ApiTestSupport {
 		inventory.register(variants.id(), v1.id(), true, 0, null, null);
 		inventory.register(variants.id(), v2.id(), true, 7, null, null);
 		get("/api/v1/products/" + variants.id(), null).andExpect(status().isOk())
-				.andExpect(jsonPath("$.availability").value("IN_STOCK")).andExpect(jsonPath("$.availableQuantity").value(7))
+				.andExpect(jsonPath("$.availability").value("IN_STOCK")).andExpect(jsonPath("$.availableQuantity").doesNotExist())
 				.andExpect(jsonPath("$.variants[?(@.sku=='" + v1.sku() + "')].availability").value("OUT_OF_STOCK"))
-				.andExpect(jsonPath("$.variants[?(@.sku=='" + v2.sku() + "')].availableQuantity").value(7))
+				.andExpect(jsonPath("$.variants[?(@.sku=='" + v2.sku() + "')].availability").value("IN_STOCK"))
+				.andExpect(jsonPath("$.variants[?(@.sku=='" + v2.sku() + "')].availableQuantity").doesNotExist())
 				.andExpect(jsonPath("$.variants[?(@.sku=='" + v1.sku() + "')].retailPrices[0].retailPrice").value("12.00"));
 	}
 

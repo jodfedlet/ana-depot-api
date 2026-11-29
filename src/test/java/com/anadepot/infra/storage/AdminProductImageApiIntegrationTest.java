@@ -89,6 +89,13 @@ class AdminProductImageApiIntegrationTest extends ApiTestSupport {
 		return R2StorageMinioIntegrationTest.jpeg(size);
 	}
 
+	private static byte[] realJpeg() throws Exception {
+		var image = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		var out = new java.io.ByteArrayOutputStream();
+		javax.imageio.ImageIO.write(image, "jpeg", out);
+		return out.toByteArray();
+	}
+
 	private JsonNode ticket(String productId, String bearer, String contentType, long size) throws Exception {
 		var result = post("/api/v1/admin/products/" + productId + "/images/uploads", Map.of("contentType", contentType, "sizeBytes", size), bearer, "k-" + UUID.randomUUID()).andExpect(status().isCreated()).andReturn();
 		return JSON.readTree(result.getResponse().getContentAsString());
@@ -102,8 +109,9 @@ class AdminProductImageApiIntegrationTest extends ApiTestSupport {
 	}
 
 	private JsonNode addImage(String productId, String bearer, int size) throws Exception {
-		var t = ticket(productId, bearer, "image/jpeg", size);
-		assertThat(upload(t, null, jpeg(size))).isEqualTo(200);
+		var body = realJpeg();
+		var t = ticket(productId, bearer, "image/jpeg", body.length);
+		assertThat(upload(t, null, body)).isEqualTo(200);
 		var result = post("/api/v1/admin/products/" + productId + "/images/uploads/" + t.get("uploadId").asString() + "/complete", Map.of(), bearer, null).andExpect(status().isOk()).andReturn();
 		return JSON.readTree(result.getResponse().getContentAsString());
 	}
@@ -194,8 +202,9 @@ class AdminProductImageApiIntegrationTest extends ApiTestSupport {
 		var product = stockedMattress(1);
 		var other = stockedMattress(1);
 		var staff = newStaffToken();
-		var t = ticket(product.id().toString(), staff, "image/jpeg", 800);
-		assertThat(upload(t, null, jpeg(800))).isEqualTo(200);
+		var body = realJpeg();
+		var t = ticket(product.id().toString(), staff, "image/jpeg", body.length);
+		assertThat(upload(t, null, body)).isEqualTo(200);
 		var path = "/api/v1/admin/products/%s/images/uploads/%s/complete";
 		post(path.formatted(other.id(), t.get("uploadId").asString()), Map.of(), staff, null).andExpect(status().isNotFound());         // wrong product: nothing is attached anywhere
 		post(path.formatted(product.id(), t.get("uploadId").asString()), Map.of(), newStaffToken(), null).andExpect(status().isNotFound()); // another staff member

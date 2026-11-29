@@ -206,9 +206,9 @@ class AdminInventoryApiIntegrationTest extends ApiTestSupport {
 		assertThat(added.get("onHand").asInt()).isEqualTo(15);
 		assertThat(added.get("reserved").asInt()).isEqualTo(4);                               // reservations own this number
 		assertThat(added.get("available").asInt()).isEqualTo(11);
-		// the customer-facing API still only exposes availableQuantity
+		// the customer-facing API names availability and never a quantity
 		var publicView = get("/api/v1/products/" + mattress.slug(), null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-		assertThat(publicView).contains("availableQuantity").doesNotContain("onHand").doesNotContain("reserved");
+		assertThat(publicView).contains("IN_STOCK").doesNotContain("availableQuantity").doesNotContain("onHand").doesNotContain("reserved");
 	}
 
 	@Test

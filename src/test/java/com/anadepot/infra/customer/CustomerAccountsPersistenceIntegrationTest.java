@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** V9: a phone number is unique among GUESTS only; registered customers are separate records keyed by their identity-provider user. */
+/** A phone number does not identify a guest. Registered customers stay keyed by their identity-provider user. */
 class CustomerAccountsPersistenceIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired CustomerRepository customers;
@@ -26,10 +26,12 @@ class CustomerAccountsPersistenceIntegrationTest extends AbstractIntegrationTest
 	}
 
 	@Test
-	void twoGuestRecordsCannotShareAPhoneNumber() {
+	void twoGuestRecordsWithTheSamePhoneStaySeparate() {
 		var phone = phone();
-		customers.save(customer(phone, null));
-		assertThatThrownBy(() -> customers.save(customer(phone, null))).isInstanceOf(DataIntegrityViolationException.class);
+		var first = customers.save(customer(phone, null));
+		var second = customers.save(customer(phone, null));
+		assertThat(first.id()).isNotEqualTo(second.id());
+		assertThat(customers.findGuestByPhone("+509", phone).orElseThrow().id()).isEqualTo(first.id());
 	}
 
 	@Test

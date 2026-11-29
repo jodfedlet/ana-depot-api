@@ -89,14 +89,15 @@ ana:
   legal:
     terms-version: ${ANA_TERMS_VERSION:}                 # label of the reservation terms in force; the legal TEXT is supplied separately by the business
   security:
-    supabase-url: ${SUPABASE_URL:}                       # project URL; the issuer defaults to <supabase-url>/auth/v1 when SUPABASE_JWT_ISSUER is empty
-    jwt-issuer: ${SUPABASE_JWT_ISSUER:}                 # e.g. https://<project-ref>.supabase.co/auth/v1 ; with supabase-url also empty = every token is rejected
-    jwks-uri: ${SUPABASE_JWKS_URL:}                     # optional override of <issuer>/.well-known/jwks.json (private network, proxy)
+    supabase-url: ${SUPABASE_URL:https://fkffuvmedrqpttqtrxgt.supabase.co}                       # project URL; the issuer defaults to <supabase-url>/auth/v1 when SUPABASE_JWT_ISSUER is empty
+    jwt-issuer: ${SUPABASE_JWT_ISSUER:https://fkffuvmedrqpttqtrxgt.supabase.co/auth/v1}                 # e.g. https://<project-ref>.supabase.co/auth/v1 ; with supabase-url also empty = every token is rejected
+    jwks-uri: ${SUPABASE_JWKS_URL:https://fkffuvmedrqpttqtrxgt.supabase.co/auth/v1/.well-known/jwks.json}                     # optional override of <issuer>/.well-known/jwks.json (private network, proxy)
     jwt-audience: ${SUPABASE_JWT_AUDIENCE:authenticated}
-    bootstrap-admin-subject: ${ANA_BOOTSTRAP_ADMIN_SUBJECT:}
   rate-limit:
     enabled: true
     trusted-proxies: []                                 # CIDRs/IPs of YOUR reverse proxies; empty = X-Forwarded-For is ignored
+    behind-proxy: ${ANA_BEHIND_PROXY:false}             # true = this process only receives traffic from trusted-proxies; start-up fails if that list is empty
+    server-token: ${ANA_SERVER_RATE_LIMIT_TOKEN:}       # shared secret for this storefront's server-side catalog reads; never a public value
     default-limit: { max-requests: 120, window: PT1M }
     limits:
       "[catalog.read]": { max-requests: 300, window: PT1M }
@@ -119,6 +120,9 @@ ana:
     reminder-lead: ${ANA_RESERVATION_REMINDER_LEAD:PT24H}       # the reminder goes out this long before the deadline
     expiry-interval: ${ANA_RESERVATION_EXPIRY_INTERVAL:PT5M}
     expiry-enabled: ${ANA_RESERVATION_EXPIRY_ENABLED:true}
+    pending-review-ttl: ${ANA_RESERVATION_PENDING_TTL:PT48H}   # an unreviewed reservation releases its stock after this
+    guest-max-units: ${ANA_RESERVATION_GUEST_MAX_UNITS:5}      # per product line, and per product, for a guest
+    guest-max-pending: ${ANA_RESERVATION_GUEST_MAX_PENDING:2}  # open pending guest reservations for one phone number
   staff:
     require-mfa: ${ANA_STAFF_REQUIRE_MFA:false}                 # true = staff access needs a session that passed a second factor (Supabase aal2); recommended for production
     invitation-days: ${ANA_STAFF_INVITATION_DAYS:7}
@@ -165,6 +169,8 @@ ana:
       max-age: ${ANA_MAIL_MAX_AGE:72h}                           # a message older than this is not sent any more (it would no longer be true)
   outbox:
     dispatcher-enabled: true
+  inventory:
+    public-low-stock-threshold: ${ANA_INVENTORY_LOW_STOCK_THRESHOLD:3}  # public "low stock" when the product has no threshold of its own; the count itself is never published
   upload:
     url-ttl: ${R2_PRESIGNED_URL_EXPIRATION_SECONDS:600}s        # how long a presigned upload URL is valid (R2: 1 second to 7 days)
     max-bytes: ${R2_MAX_UPLOAD_SIZE_BYTES:5242880}              # largest accepted image

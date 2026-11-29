@@ -26,6 +26,16 @@ public class UnconfiguredObjectStorage implements ObjectStorage {
 	}
 
 	@Override
+	public Optional<byte[]> read(String objectKey) {
+		throw unavailable();
+	}
+
+	@Override
+	public void put(String objectKey, byte[] body, String contentType) {
+		throw unavailable();
+	}
+
+	@Override
 	public void delete(String objectKey) {
 		throw unavailable();
 	}

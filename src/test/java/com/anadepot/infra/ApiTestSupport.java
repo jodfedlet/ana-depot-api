@@ -87,6 +87,29 @@ public abstract class ApiTestSupport extends AbstractIntegrationTest {
 		}
 	}
 
+	/** A token with an explicit issue time and lifetime (stale-token and expiry tests); {@code signWith} defaults to the trusted test key. */
+	protected static String tokenIssuedAt(UUID subject, Instant issuedAt, Instant expiresAt, java.util.Map<String, Object> extraClaims) {
+		return tokenIssuedAt(subject, issuedAt, expiresAt, extraClaims, (RSAPrivateKey) KEY.getPrivate());
+	}
+
+	protected static String tokenIssuedAt(UUID subject, Instant issuedAt, Instant expiresAt, java.util.Map<String, Object> extraClaims, RSAPrivateKey signWith) {
+		try {
+			var claims = new JWTClaimsSet.Builder().issuer(ISSUER).subject(subject.toString()).audience(AUDIENCE).issueTime(Date.from(issuedAt)).expirationTime(Date.from(expiresAt))
+					.claim("email", subject + "@example.test");
+			extraClaims.forEach(claims::claim);
+			var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims.build());
+			jwt.sign(new RSASSASigner(signWith));
+			return jwt.serialize();
+		} catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** An RSA key the API does NOT trust (a forger's key). */
+	protected static RSAPrivateKey untrustedKey() {
+		return (RSAPrivateKey) newKey().getPrivate();
+	}
+
 	/** A token of a NEW user who is staff (membership recorded in the staff table, as in production). */
 	protected String newStaffToken() {
 		var id = UUID.randomUUID();

@@ -10,8 +10,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface CustomerJpaRepository extends JpaRepository<CustomerEntity, UUID> {
 
-	/** Guest rows only (no account): registered customers never match by phone. */
-	Optional<CustomerEntity> findByDialCodeAndPhoneAndAuthUserIdIsNull(String dialCode, String phone);
+	/** Guest rows only. A phone is not unique: this is a lookup, not an identity match. Oldest first. */
+	java.util.List<CustomerEntity> findByDialCodeAndPhoneAndAuthUserIdIsNullOrderByCreatedAtAsc(String dialCode, String phone);
 
 	Optional<CustomerEntity> findByAuthUserId(UUID authUserId);
 

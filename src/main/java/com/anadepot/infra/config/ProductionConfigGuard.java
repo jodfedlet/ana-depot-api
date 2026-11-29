@@ -62,6 +62,10 @@ class ProductionConfigGuard {
 		if (properties.security().effectiveIssuer() == null) {
 			problems.add("neither SUPABASE_JWT_ISSUER nor SUPABASE_URL is set (every token would be rejected)");
 		}
+		if (properties.rateLimit() != null && properties.rateLimit().behindProxy()
+				&& (properties.rateLimit().trustedProxies() == null || properties.rateLimit().trustedProxies().isEmpty())) {
+			problems.add("ANA_BEHIND_PROXY is true but ana.rate-limit.trusted-proxies is empty (X-Forwarded-For would be ignored and every guest would share one bucket)");
+		}
 		var r2 = properties.storage() == null ? null : properties.storage().r2();
 		if (r2 != null && r2.anySet() && !r2.complete()) {
 			problems.add("Cloudflare R2 is only partly configured, missing " + r2.missing());

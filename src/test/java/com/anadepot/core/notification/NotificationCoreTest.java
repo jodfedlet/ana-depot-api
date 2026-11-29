@@ -36,6 +36,7 @@ class NotificationCoreTest {
 		@Override public Notification save(Notification n) { return n; }
 		@Override public PageResult<Notification> list(NotificationQuery q, PageRequest p) { return new PageResult<>(rows, 0, 20, rows.size()); }
 		@Override public Map<NotificationStatus, Long> counts() { return new EnumMap<>(NotificationStatus.class); }
+		@Override public void logDelivery(UUID id, int attempt, String outcome, String code, Instant at) { }
 		@Override public Instant oldestWaiting() { return null; }
 		@Override public long attentionCount() { return 0; }
 	}
@@ -106,7 +107,10 @@ class NotificationCoreTest {
 	void theCatalogHasNoAuthenticationMessages() {
 		// Supabase Auth owns address verification and password recovery: this application must never send a duplicate of those messages
 		for (var t : NotificationType.values()) {
-			assertThat(t.name().toLowerCase() + t.template()).doesNotContain("verif", "password", "recover", "reset", "welcome", "signup", "sign-up", "login");
+			assertThat(t.name().toLowerCase() + t.template()).doesNotContain("verif", "password", "recover", "reset", "signup", "sign-up", "login");
 		}
+		// the business welcome and invitation e-mails (requirement: docs/notifications.md) are ACCOUNT messages, never authentication ones
+		assertThat(java.util.Arrays.stream(NotificationType.values()).filter(NotificationType::isAccount)).containsExactlyInAnyOrder(NotificationType.CUSTOMER_WELCOME, NotificationType.STAFF_WELCOME,
+				NotificationType.ADMIN_WELCOME, NotificationType.ACCOUNT_INVITATION);
 	}
 }

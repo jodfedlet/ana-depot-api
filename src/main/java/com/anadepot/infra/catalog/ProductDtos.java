@@ -26,8 +26,8 @@ final class ProductDtos {
 	record VariantPriceResponse(String currency, String retailPrice) {
 	}
 
-	/** {@code availability}: IN_STOCK | LOW_STOCK (only when the seller set a threshold) | OUT_OF_STOCK | UNTRACKED_AVAILABLE. {@code availableQuantity}: null when stock is not tracked. */
-	record VariantResponse(UUID id, String sku, Map<UUID, UUID> axisValues, List<VariantPriceResponse> retailPrices, String availability, Integer availableQuantity) {
+	/** {@code availability}: IN_STOCK | LOW_STOCK | OUT_OF_STOCK. Exact quantities are not part of the public catalog. */
+	record VariantResponse(UUID id, String sku, Map<UUID, UUID> axisValues, List<VariantPriceResponse> retailPrices, String availability) {
 	}
 
 	record ImageResponse(UUID id, String url, Map<String, String> alt, int position) {
@@ -38,13 +38,13 @@ final class ProductDtos {
 
 	record ProductResponse(UUID id, String sku, String slug, UUID categoryId, String categorySlug, Map<String, String> name, Map<String, String> description, String brand,
 			String sellingUnit, Map<String, String> unitNote, List<PriceResponse> prices, List<VariantResponse> variants, List<ImageResponse> images,
-			List<AttributeValueResponse> attributes, String availability, Integer availableQuantity, java.time.Instant createdAt) {
+			List<AttributeValueResponse> attributes, String availability, java.time.Instant createdAt) {
 
 		/**
-		 * Public view: only ACTIVE price configurations and variants. Availability comes from the SHARED stock position(s)
-		 * (available = onHand - reserved); on-hand and reserved are never exposed, and no low-stock policy is invented.
+		 * Public view: only ACTIVE price configurations and variants. Availability is a word (in stock, low, out). On-hand,
+		 * reserved and the exact available quantity are never exposed.
 		 */
-		static ProductResponse of(Product p, String categorySlug, List<InventoryItem> stock) {
+		static ProductResponse of(Product p, String categorySlug, List<InventoryItem> stock, int defaultLowStock) {
 			var prices = p.pricing().all().stream().filter(ProductPrice::active).map(ProductResponse::price).toList();
 			var byVariant = new java.util.HashMap<UUID, InventoryItem>();
 			InventoryItem productLevel = null;
@@ -61,18 +61,43 @@ final class ProductDtos {
 				if (!v.active()) {
 					continue;
 				}
-				var view = StockView.of(byVariant.get(v.id()));
+				var item = byVariant.get(v.id());
+				var view = StockView.of(item);
 				variantViews.add(view);
 				variants.add(new VariantResponse(v.id(), v.sku(), v.axisValues(),
 						v.retailOverrides().entrySet().stream().map(o -> new VariantPriceResponse(o.getKey().name(), o.getValue().amount().toPlainString())).toList(),
-						view.availability().name(), view.availableQuantity()));
+						publicAvailability(item, view, defaultLowStock)));
 			}
+			var overallItem = p.hasVariants() ? null : productLevel;
 			var overall = p.hasVariants() ? StockView.combine(variantViews) : StockView.of(productLevel);
+			var overallName = p.hasVariants() ? publicCombined(variants) : publicAvailability(overallItem, overall, defaultLowStock);
 			return new ProductResponse(p.id(), p.sku(), p.slug(), p.categoryId(), categorySlug, p.name().values(), p.description().values(), p.brand(), p.unit().name(),
 					p.unitNote().values(), prices, variants,
 					p.images().stream().map(i -> new ImageResponse(i.id(), i.url(), i.alt().values(), i.position())).toList(),
 					p.attributes().stream().map(a -> new AttributeValueResponse(a.attributeId(), a.optionId(), a.text(), a.number() == null ? null : a.number().toPlainString())).toList(),
-					overall.availability().name(), overall.availableQuantity(), p.createdAt());
+					overallName, p.createdAt());
+		}
+
+		/** Untracked stock is simply available. A seller threshold wins; otherwise the store default marks low stock without publishing a number. */
+		private static String publicAvailability(InventoryItem item, StockView view, int defaultLowStock) {
+			if (view.availability() == StockView.Availability.OUT_OF_STOCK) {
+				return "OUT_OF_STOCK";
+			}
+			if (view.availability() == StockView.Availability.UNTRACKED_AVAILABLE || item == null || !item.tracked()) {
+				return view.availability() == StockView.Availability.OUT_OF_STOCK ? "OUT_OF_STOCK" : "IN_STOCK";
+			}
+			int threshold = item.lowStockThreshold() != null ? item.lowStockThreshold() : Math.max(0, defaultLowStock);
+			return item.available() <= threshold ? "LOW_STOCK" : "IN_STOCK";
+		}
+
+		private static String publicCombined(java.util.List<VariantResponse> variants) {
+			if (variants.stream().anyMatch(v -> "IN_STOCK".equals(v.availability()))) {
+				return "IN_STOCK";
+			}
+			if (variants.stream().anyMatch(v -> "LOW_STOCK".equals(v.availability()))) {
+				return "LOW_STOCK";
+			}
+			return "OUT_OF_STOCK";
 		}
 
 		private static PriceResponse price(ProductPrice x) {

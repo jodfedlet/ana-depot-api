@@ -96,8 +96,8 @@ class ConcurrencyIntegrationTest extends AbstractIntegrationTest {
 		for (int i = 0; i < 16; i++) {
 			// half list A then B, half B then A: without a stable lock order this would deadlock
 			tasks.add(i % 2 == 0
-					? () -> submit(key(), line(a, 1, SupportedCurrency.HTG), line(b, 1, SupportedCurrency.USD))
-					: () -> submit(key(), line(b, 1, SupportedCurrency.HTG), line(a, 1, SupportedCurrency.USD)));
+					? () -> submit(key(), line(a, 1, SupportedCurrency.HTG), line(b, 1, SupportedCurrency.HTG))
+					: () -> submit(key(), line(b, 1, SupportedCurrency.HTG), line(a, 1, SupportedCurrency.HTG)));
 		}
 		var results = race(10, tasks);
 		assertThat(results.stream().map(Outcome::code)).containsOnly("ok");

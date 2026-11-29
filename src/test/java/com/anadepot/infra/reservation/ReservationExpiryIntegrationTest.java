@@ -30,6 +30,8 @@ class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired NotificationRepository notifications;
 	@Autowired com.anadepot.core.reservation.repository.ReservationRepository reservationRepository;
+	@Autowired jakarta.persistence.EntityManager em;
+	@Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
 	@BeforeEach
 	void pickup() {
@@ -96,6 +98,26 @@ class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
 		assertThat(reservations.get(r.id()).status()).isEqualTo(ReservationStatus.EXPIRED);
 		assertThat(payments.reconcile(r.id()).lines()).allMatch(l -> l.cachedPaid().equals(l.ledgerPaid()));
 		assertThat(reservations.get(r.id()).paid().get(SupportedCurrency.HTG)).isEqualTo(TestData.htg("1000.00"));
+	}
+
+	@Test
+	void aPendingReservationOlderThan48HoursExpiresOnceAndReleasesStock() {
+		var product = stockedMattress(8);
+		var pending = submit(key(), line(product, 3, SupportedCurrency.HTG));
+		assertThat(inventory.get(product.id(), null).reserved()).isEqualTo(3);
+		new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> em.createNativeQuery("update reservations set created_at = ?1 where id = ?2")
+				.setParameter(1, Instant.now().minus(Duration.ofHours(49)))
+				.setParameter(2, pending.id())
+				.executeUpdate());
+
+		assertThat(reservations.expireOverdue()).isGreaterThanOrEqualTo(1);
+		assertThat(reservations.get(pending.id()).status()).isEqualTo(ReservationStatus.EXPIRED);
+		assertThat(inventory.get(product.id(), null).reserved()).isZero();
+		assertThat(inventory.get(product.id(), null).onHand()).isEqualTo(8);
+		assertThat(messages(pending, NotificationType.RESERVATION_EXPIRED)).hasSize(1);
+
+		reservations.expireOverdue();
+		assertThat(messages(pending, NotificationType.RESERVATION_EXPIRED)).hasSize(1);
 	}
 
 	@Test

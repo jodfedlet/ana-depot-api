@@ -52,7 +52,7 @@ class AdminCustomerController {
 	}
 
 	record Customer(UUID id, String kind, String firstName, String lastName, String dialCode, String phone, String email, boolean hasAccount, Instant createdAt, Instant updatedAt, long version,
-			Activity activity, Summary summary, String accountStatus) {
+			Activity activity, Summary summary, String accountStatus, String identityStatus) {
 
 		/** Personal data: never printed (a stray log statement or DEBUG logging must not leak it). */
 		@Override
@@ -104,7 +104,7 @@ class AdminCustomerController {
 			summary = new Summary(byStatus, money(v.summary().collected()), money(v.summary().openDue()));
 		}
 		return new Customer(c.id(), c.registered() ? "REGISTERED" : "GUEST", c.firstName(), c.lastName(), c.dialCode(), c.phone(), c.email(), c.registered(), c.createdAt(), v.updatedAt(), v.version(), activity,
-				summary, v.accountStatus() == null ? null : v.accountStatus().name());
+				summary, v.accountStatus() == null ? null : v.accountStatus().name(), c.registered() ? "ACCOUNT" : "UNVERIFIED");
 	}
 
 	private static Map<String, String> money(Map<com.anadepot.core.shared.money.SupportedCurrency, Money> amounts) {

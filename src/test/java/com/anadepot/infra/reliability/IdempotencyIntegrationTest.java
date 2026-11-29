@@ -23,8 +23,16 @@ class IdempotencyIntegrationTest extends AbstractIntegrationTest {
 	@Autowired IdempotencyService idempotency;
 	@Autowired JpaIdempotencyService jpaIdempotency;
 
+	private static String phone(String key) {
+		var digits = key.replaceAll("\\D", "");
+		if (digits.length() < 8) {
+			digits = (digits + "00000000").substring(0, 8);
+		}
+		return digits.substring(0, 4) + " " + digits.substring(4, 8);
+	}
+
 	private SubmitReservationCommand command(com.anadepot.core.catalog.model.Product product, int qty, String key, Actor actor) {
-		return new SubmitReservationCommand(List.of(line(product, qty, SupportedCurrency.HTG)), contact("0000 8888"), "fr", PICKUP, actor, key);
+		return new SubmitReservationCommand(List.of(line(product, qty, SupportedCurrency.HTG)), contact(phone(key)), "fr", PICKUP, actor, key);
 	}
 
 	@Test

@@ -27,7 +27,7 @@ class EmailRenderingTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(NotificationType.class)
+	@EnumSource(value = NotificationType.class, mode = EnumSource.Mode.EXCLUDE, names = { "CUSTOMER_WELCOME", "STAFF_WELCOME", "ADMIN_WELCOME", "ACCOUNT_INVITATION" })
 	void everyEventRendersInFrenchAndHaitianCreoleWithReferenceSubjectAndBothParts(NotificationType type) {
 		for (var locale : List.of("fr", "ht")) {
 			var r = renderer.render(type, view(locale, "Marie", "Chaussure"));
@@ -174,6 +174,6 @@ class EmailRenderingTest {
 		}
 		// no authentication template exists: Supabase Auth owns verification and password recovery
 		var names = new java.io.File(getClass().getResource("/templates/email/html").toURI()).list();
-		assertThat(String.join(",", names)).doesNotContain("verif", "password", "recover", "reset", "welcome");
+		assertThat(String.join(",", names)).doesNotContain("verif", "password", "recover", "reset");
 	}
 }

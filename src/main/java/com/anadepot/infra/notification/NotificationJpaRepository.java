@@ -18,6 +18,8 @@ interface NotificationJpaRepository extends JpaRepository<NotificationEntity, UU
 
 	boolean existsByDedupeKey(String dedupeKey);
 
+	List<NotificationEntity> findByAccountIdOrderByCreatedAt(UUID accountId);
+
 	/** Due messages, or messages whose worker died (expired lease). FOR UPDATE SKIP LOCKED: concurrent workers never claim the same row. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))

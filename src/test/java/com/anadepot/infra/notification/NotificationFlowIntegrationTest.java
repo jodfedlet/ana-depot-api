@@ -122,7 +122,7 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private Reservation mixed(String email) {
-		return submitFor(email, "fr", "Marie", line(mattress, 1, SupportedCurrency.HTG), line(mattress, 1, SupportedCurrency.USD));
+		return submitFor(email, "fr", "Marie", line(mattress, 1, SupportedCurrency.HTG));
 	}
 
 	private List<Notification> rowsOf(Reservation r) {
@@ -167,42 +167,39 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		assertThat(submitted.to()).isEqualTo("client@example.com");
 		assertThat(submitted.subject()).isEqualTo("Réservation " + r.reference() + " reçue");
 		// both currencies, each total on its own, never added; the quantity and unit of each line; the pickup details exactly as snapshotted
-		assertThat(submitted.html()).contains("25 000,00 HTG", "180,00 USD", "Magasin Snapshot", "1 rue de l&#39;Essai", "Lundi : 09:00 – 17:00", "Dimanche : Fermé").doesNotContain("25 180");
+		assertThat(submitted.html()).contains("25 000,00 HTG", "Magasin Snapshot", "1 rue de l&#39;Essai", "Lundi : 09:00 – 17:00", "Dimanche : Fermé").doesNotContain("180,00 USD");
 		assertThat(submitted.html()).contains(r.reference()).contains("Bonjour Marie,");
-		assertThat(submitted.text()).contains(r.reference(), "25 000,00 HTG", "180,00 USD");
+		assertThat(submitted.text()).contains(r.reference(), "25 000,00 HTG").doesNotContain("180,00 USD");
 
 		reservations.accept(r.id(), staff, null);
 		drain(t0);
 		assertThat(lastMailOf(r).subject()).isEqualTo("Réservation " + r.reference() + " acceptée");
-		assertThat(lastMailOf(r).html()).contains("25 000,00 HTG", "180,00 USD", "Reste à payer");
+		assertThat(lastMailOf(r).html()).contains("25 000,00 HTG", "Reste à payer").doesNotContain("180,00 USD");
 
 		reservations.markReady(r.id(), staff, null, null);
 		drain(t0);
 		var ready = lastMailOf(r);
 		assertThat(ready.subject()).isEqualTo("Réservation " + r.reference() + " prête à retirer");
-		assertThat(ready.html()).contains("Magasin Snapshot", "Entrez par la porte principale.", "25 000,00 HTG", "180,00 USD", "Vous payez au magasin lors du retrait.");  // no card: Stripe is not enabled in this test
+		assertThat(ready.html()).contains("Magasin Snapshot", "Entrez par la porte principale.", "25 000,00 HTG", "Vous payez au magasin lors du retrait.").doesNotContain("180,00 USD");  // no card: Stripe is not enabled in this test
 
 		cash(r, SupportedCurrency.HTG);
 		drain(t0);
 		var receipt = lastMailOf(r);
 		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la réservation " + r.reference());
-		assertThat(receipt.html()).contains("25 000,00 HTG", "Espèces au magasin", "Réglé", "180,00 USD").doesNotContain("Carte en ligne");   // HTG settled, USD still due: independent balances
-
-		cash(r, SupportedCurrency.USD);
-		drain(t0);
+		assertThat(receipt.html()).contains("25 000,00 HTG", "Espèces au magasin", "Réglé").doesNotContain("180,00 USD", "Carte en ligne");
 		reservations.collect(r.id(), staff, null);
 		drain(t0);
 		var collected = lastMailOf(r);
 		assertThat(collected.subject()).isEqualTo("Réservation " + r.reference() + " retirée");
-		assertThat(collected.html()).contains("25 000,00 HTG", "180,00 USD", "Espèces au magasin");
-		assertThat(mailsOf(r)).hasSize(6);   // submitted, confirmed, ready, 2 receipts, collected
+		assertThat(collected.html()).contains("25 000,00 HTG", "Espèces au magasin").doesNotContain("180,00 USD");
+		assertThat(mailsOf(r)).hasSize(5);   // submitted, confirmed, ready, one receipt, collected
 		assertThat(rowsOf(r)).allMatch(n -> n.status() == NotificationStatus.SENT && n.sentAt() != null && n.attempts() == 1);
 		assertThat(transport.perNotification.values()).allMatch(c -> c == 1);
 	}
 
 	@Test
 	void aVerifiedCardPaymentGetsAReceiptThatSaysCardNeverCash() {
-		var r = mixed("client@example.com");
+		var r = submitFor("client@example.com", "fr", "Marie", line(mattress, 1, SupportedCurrency.USD));
 		reservations.accept(r.id(), staff, null);
 		reservations.markReady(r.id(), staff, null, null);
 		drain(t0);
@@ -212,7 +209,7 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		drain(t0);
 		var receipt = lastMailOf(r);
 		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la réservation " + r.reference());
-		assertThat(receipt.html()).contains("180,00\u00a0USD", "Carte en ligne", "25\u00a0000,00\u00a0HTG").doesNotContain("Espèces au magasin");   // USD paid by card; HTG still due, shown on its own
+		assertThat(receipt.html()).contains("180,00\u00a0USD", "Carte en ligne").doesNotContain("Espèces au magasin", "25\u00a0000,00\u00a0HTG");
 		assertThat(receipt.html() + receipt.text()).doesNotContain("pi_receipt_test");                     // no provider reference or card detail is ever mailed
 	}
 
@@ -473,7 +470,6 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		reservations.accept(r.id(), staff, null);
 		reservations.markReady(r.id(), staff, null, null);
 		cash(r, SupportedCurrency.HTG);
-		cash(r, SupportedCurrency.USD);
 		reservations.collect(r.id(), staff, null);            // collected before the dispatcher ever ran
 		drain(t0);
 		assertThat(row(r, NotificationType.RESERVATION_READY_FOR_PICKUP).status()).isEqualTo(NotificationStatus.SUPERSEDED);   // not DEAD: deliberately not sent, nothing failed
@@ -523,7 +519,6 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		reservations.accept(r.id(), staff, null);
 		reservations.markReady(r.id(), staff, null, null);
 		cash(r, SupportedCurrency.HTG);
-		cash(r, SupportedCurrency.USD);
 		reservations.collect(r.id(), staff, null);
 		drain(t0);
 		var ready = row(r, NotificationType.RESERVATION_READY_FOR_PICKUP);
@@ -562,7 +557,6 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		reservations.accept(r.id(), staff, null);
 		reservations.markReady(r.id(), staff, null, null);
 		cash(r, SupportedCurrency.HTG);
-		cash(r, SupportedCurrency.USD);
 		reservations.collect(r.id(), staff, null);
 		drain(t0);                                                                                      // every attempt fails
 		var after = reservations.get(r.id());

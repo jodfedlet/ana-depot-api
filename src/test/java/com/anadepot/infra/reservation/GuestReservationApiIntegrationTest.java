@@ -32,7 +32,7 @@ class GuestReservationApiIntegrationTest extends ReservationHttpSupport {
 		var result = post("/api/v1/reservations", request, null, key()).andExpect(status().isCreated()).andReturn();
 		var view = body(result);
 
-		assertThat(view.get("reference").asString()).matches("ANA-[A-Z2-9]{6}");
+		assertThat(view.get("reference").asString()).matches("ANA-[A-Z2-9]{10}");
 		assertThat(view.get("status").asString()).isEqualTo("PENDING_REVIEW");
 		assertThat(view.get("paymentStatus").asString()).isEqualTo("UNPAID");
 		assertThat(view.get("canCancel").asBoolean()).as("D7 (approved): a pending reservation may be cancelled by the customer").isTrue();
@@ -62,18 +62,23 @@ class GuestReservationApiIntegrationTest extends ReservationHttpSupport {
 	}
 
 	@Test
-	void aMixedHtgAndUsdReservationKeepsOneTotalPerCurrencyAndSharesTheStock() throws Exception {
+	void aMixedHtgAndUsdReservationIsRefusedAndReservesNothing() throws Exception {
 		var mattress = stockedMattress(3);
-		var view = reserve(request(freshPhone(), line(mattress, 2, "HTG"), line(mattress, 1, "USD")), null);
+		post("/api/v1/reservations", request(freshPhone(), line(mattress, 2, "HTG"), line(mattress, 1, "USD")), null, key())
+				.andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("mixed_currency"));
+		assertThat(inventory.positionsOf(List.of(mattress.id())).get(mattress.id()).getFirst().reserved()).isZero();
+	}
 
-		assertThat(view.get("totals")).hasSize(2);
-		assertThat(amountOf(view.get("totals"), "HTG")).isEqualTo("50000.00");
-		assertThat(amountOf(view.get("totals"), "USD")).isEqualTo("180.00");
-		assertThat(view.get("balances")).hasSize(2);
-		var item = inventory.positionsOf(List.of(mattress.id())).get(mattress.id()).getFirst();
-		assertThat(item.reserved()).isEqualTo(3);                     // 2 + 1 from the SAME stock position
-		// the stock is now fully reserved: one more unit in either currency is refused
-		post("/api/v1/reservations", request(freshPhone(), line(mattress, 1, "USD")), null, key()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("insufficient_stock"));
+	@Test
+	void aGuestCannotReserveMoreThanFiveUnitsOrStackPendingReservationsOnOnePhone() throws Exception {
+		var mattress = stockedMattress(30);
+		post("/api/v1/reservations", request(freshPhone(), line(mattress, 6, "HTG")), null, key())
+				.andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("guest_quantity_limit"));
+		var phone = freshPhone();
+		post("/api/v1/reservations", request(phone, line(mattress, 1, "HTG")), null, key()).andExpect(status().isCreated());
+		post("/api/v1/reservations", request(phone, line(mattress, 1, "HTG")), null, key()).andExpect(status().isCreated());
+		post("/api/v1/reservations", request(phone, line(mattress, 1, "HTG")), null, key())
+				.andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("guest_pending_limit"));
 	}
 
 	private static String amountOf(tools.jackson.databind.JsonNode amounts, String currency) {

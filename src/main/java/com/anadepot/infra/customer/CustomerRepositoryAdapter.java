@@ -83,7 +83,7 @@ class CustomerRepositoryAdapter implements CustomerRepository {
 
 	@Override
 	public Optional<Customer> findGuestByPhone(String dialCode, String normalizedPhone) {
-		return jpa.findByDialCodeAndPhoneAndAuthUserIdIsNull(dialCode, normalizedPhone).map(CustomerRepositoryAdapter::toDomain);
+		return jpa.findByDialCodeAndPhoneAndAuthUserIdIsNullOrderByCreatedAtAsc(dialCode, normalizedPhone).stream().findFirst().map(CustomerRepositoryAdapter::toDomain);
 	}
 
 	@Override

@@ -6,6 +6,7 @@ import com.anadepot.core.catalog.model.UploadStatus;
 import com.anadepot.core.catalog.repository.ObjectStorage;
 import com.anadepot.core.catalog.repository.ProductRepository;
 import com.anadepot.core.catalog.repository.UploadIntentRepository;
+import com.anadepot.core.catalog.service.ImageSanitizer;
 import com.anadepot.core.catalog.service.UploadService;
 import com.anadepot.core.shared.Actor;
 import com.anadepot.core.shared.AuditEvent;
@@ -41,9 +42,11 @@ public class UploadServiceImpl implements UploadService {
 	private final long maxBytes;
 	private final List<String> allowedTypes;
 	private final Duration abandonedAfter;
+	private final ImageSanitizer sanitizer;
 
 	public UploadServiceImpl(UploadIntentRepository intents, ProductRepository products, ObjectStorage storage, AuditRecorder audit,
-			DomainEventRecorder events, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, Duration urlTtl, long maxBytes, List<String> allowedTypes, Duration abandonedAfter) {
+			DomainEventRecorder events, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, Duration urlTtl, long maxBytes, List<String> allowedTypes, Duration abandonedAfter,
+			ImageSanitizer sanitizer) {
 		this.intents = intents;
 		this.products = products;
 		this.storage = storage;
@@ -56,6 +59,7 @@ public class UploadServiceImpl implements UploadService {
 		this.maxBytes = maxBytes;
 		this.allowedTypes = allowedTypes;
 		this.abandonedAfter = abandonedAfter;
+		this.sanitizer = sanitizer;
 	}
 
 	@Override
@@ -118,8 +122,23 @@ public class UploadServiceImpl implements UploadService {
 		if (pending.status() == UploadStatus.VERIFIED) {
 			return pending;
 		}
-		var stored = storage.inspect(pending.objectKey(), HEAD_BYTES).orElse(null);   // network call: outside any transaction
-		var problem = stored == null ? "upload_missing" : verify(pending, stored);
+		var inspected = storage.inspect(pending.objectKey(), HEAD_BYTES).orElse(null);   // network call: outside any transaction
+		final ObjectStorage.StoredObject stored;
+		final String problem;
+		if (inspected == null) {
+			stored = null;
+			problem = "upload_missing";
+		} else {
+			var signatureProblem = verify(pending, inspected);
+			if (signatureProblem != null) {
+				stored = inspected;
+				problem = signatureProblem;
+			} else {
+				var sanitized = sanitizer.sanitize(pending.objectKey(), pending.maxBytes());
+				stored = sanitized.ok() ? new ObjectStorage.StoredObject(sanitized.size(), sanitized.contentType(), inspected.head()) : inspected;
+				problem = sanitized.ok() ? null : sanitized.problem();
+			}
+		}
 
 		var verdict = tx.inTransaction(() -> {
 			var intent = intents.findByIdForUpdate(intentId).orElseThrow(() -> new NotFoundException("Upload", intentId));

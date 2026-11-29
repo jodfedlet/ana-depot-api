@@ -33,10 +33,13 @@ import com.anadepot.core.shared.IdempotencyService;
 import com.anadepot.core.shared.NotFoundException;
 import com.anadepot.core.shared.OperationMetrics;
 import com.anadepot.core.shared.TransactionBoundary;
+import com.anadepot.core.reservation.service.ReservationLimits;
+import com.anadepot.core.shared.money.SupportedCurrency;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -68,11 +71,14 @@ public class ReservationServiceImpl implements ReservationService {
 	private final Clock clock;
 	private final PickupSnapshotProvider pickup;
 	private final HoldPolicy holdPolicy;
+	private final ReservationLimits limits;
 	private final SecureRandom random = new SecureRandom();
 
 	public ReservationServiceImpl(ReservationRepository reservations, InventoryRepository inventory, CatalogService catalog,
 			CustomerRepository customers, AuditRecorder audit, DomainEventRecorder events, OperationMetrics metrics,
-			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, PickupSnapshotProvider pickup, NotificationRecorder notifications, HoldPolicy holdPolicy) {
+			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, PickupSnapshotProvider pickup, NotificationRecorder notifications, HoldPolicy holdPolicy,
+			ReservationLimits limits) {
+		this.limits = limits;
 		this.holdPolicy = holdPolicy;
 		this.pickup = pickup;
 		this.notifications = notifications;
@@ -102,14 +108,15 @@ public class ReservationServiceImpl implements ReservationService {
 
 	private Reservation doSubmit(SubmitReservationCommand cmd) {
 		var now = clock.instant();
+		enforceCurrencyAndGuestCaps(cmd);
 		// Pickup must be available; the CURRENT settings are frozen on the reservation. A caller-supplied snapshot (tests only) wins.
 		var pickupSnapshot = cmd.pickupSnapshotJson() != null ? cmd.pickupSnapshotJson() : pickup.currentSnapshotJson();
 		var lines = new ArrayList<ReservationLine>();
 		var seen = new HashSet<String>();
 		var needed = new TreeMap<ItemKey, Integer>();
 		for (var req : cmd.lines()) {
-			if (!seen.add(req.productId() + "|" + req.variantId() + "|" + req.currency())) {
-				throw new DomainRuleViolation("duplicate_line", "Send one line per product, variant and currency");
+			if (!seen.add(req.productId() + "|" + req.variantId())) {
+				throw new DomainRuleViolation("duplicate_line", "Send one line per product and variant");
 			}
 			var product = catalog.getProduct(req.productId());
 			var applied = product.quote(req.variantId(), req.currency(), req.quantity());
@@ -134,9 +141,9 @@ public class ReservationServiceImpl implements ReservationService {
 	}
 
 	/**
-	 * Whose reservation is it? A signed-in customer's own REGISTERED record (created from the contact on the first reservation if
-	 * they have none yet); a guest's GUEST record for that phone number. A guest is never matched to, or merged into, a registered
-	 * customer, even with the same phone number: the person is not proven to be the same.
+	/**
+	 * A signed-in customer uses their own registered record. A guest always gets a new unverified guest record: the same phone
+	 * number is not proof that this is the same person, so it never attaches the reservation to an existing customer.
 	 */
 	private Customer customerOf(Actor actor, com.anadepot.core.reservation.model.Contact contact, Instant now) {
 		var phone = Customer.normalizePhone(contact.phone());
@@ -144,8 +151,45 @@ public class ReservationServiceImpl implements ReservationService {
 			return customers.findByAuthUserId(actor.userId())
 					.orElseGet(() -> customers.save(new Customer(UUID.randomUUID(), contact.firstName(), contact.lastName(), contact.dialCode(), phone, contact.email(), actor.userId(), now)));
 		}
-		return customers.findGuestByPhone(contact.dialCode(), phone)
-				.orElseGet(() -> customers.save(new Customer(UUID.randomUUID(), contact.firstName(), contact.lastName(), contact.dialCode(), phone, contact.email(), null, now)));
+		return customers.save(new Customer(UUID.randomUUID(), contact.firstName(), contact.lastName(), contact.dialCode(), phone, contact.email(), null, now));
+	}
+
+	/** One currency per reservation. Guests are capped per item and per phone; the phone lock makes the cap safe under concurrency. */
+	private void enforceCurrencyAndGuestCaps(SubmitReservationCommand cmd) {
+		var currencies = new HashSet<SupportedCurrency>();
+		for (var line : cmd.lines()) {
+			if (line.quantity() < 1) {
+				throw new DomainRuleViolation("quantity_invalid", "Quantity must be at least 1");
+			}
+			currencies.add(line.currency());
+		}
+		if (currencies.size() != 1) {
+			throw new DomainRuleViolation("mixed_currency", "A reservation uses exactly one currency. Choose HTG or USD.");
+		}
+		if (!guest(cmd.actor())) {
+			return;
+		}
+		var perItem = new HashMap<String, Integer>();
+		for (var line : cmd.lines()) {
+			if (line.quantity() > limits.guestMaxUnitsPerItem()) {
+				throw new DomainRuleViolation("guest_quantity_limit", "A guest reservation is limited to " + limits.guestMaxUnitsPerItem() + " units of each product. Sign in for a larger quantity.");
+			}
+			var item = line.productId() + "|" + line.variantId();
+			int next = perItem.merge(item, line.quantity(), Math::addExact);
+			if (next > limits.guestMaxUnitsPerItem()) {
+				throw new DomainRuleViolation("guest_quantity_limit", "A guest reservation is limited to " + limits.guestMaxUnitsPerItem() + " units of each product. Sign in for a larger quantity.");
+			}
+		}
+		var contact = cmd.contact();
+		var phone = Customer.normalizePhone(contact.phone());
+		reservations.lockGuestPhone(contact.dialCode() + ":" + phone);
+		if (reservations.countPendingGuestReservations(contact.dialCode(), phone) >= limits.guestMaxPending()) {
+			throw new DomainRuleViolation("guest_pending_limit", "This phone number already has the maximum number of reservations waiting for the store.");
+		}
+	}
+
+	private static boolean guest(Actor actor) {
+		return actor == null || actor.kind() != ActorKind.CUSTOMER || actor.userId() == null;
 	}
 
 	// ---- transitions ----------------------------------------------------------------------------------------
@@ -208,15 +252,24 @@ public class ReservationServiceImpl implements ReservationService {
 	@Override
 	public int expireOverdue() {
 		int expired = 0;
-		for (var id : reservations.findReadyPastDeadline(clock.instant(), 100)) {
-			try {
-				expire(id, Actor.system(), null);
-				expired++;
-			} catch (DomainRuleViolation e) {   // NotFoundException is one too
-				// somebody collected, cancelled or expired it in the meantime: nothing to do
-			}
+		var now = clock.instant();
+		for (var id : reservations.findPendingPastReview(now.minus(limits.pendingReviewTtl()), 100)) {
+			expired += expireQuietly(id);
+		}
+		for (var id : reservations.findReadyPastDeadline(now, 100)) {
+			expired += expireQuietly(id);
 		}
 		return expired;
+	}
+
+	/** One expiry. A reservation that already moved on is skipped, so a second pass and a concurrent pass are safe. */
+	private int expireQuietly(UUID id) {
+		try {
+			expire(id, Actor.system(), null);
+			return 1;
+		} catch (DomainRuleViolation e) {   // NotFoundException is one too
+			return 0;
+		}
 	}
 
 	@Override
@@ -330,7 +383,7 @@ public class ReservationServiceImpl implements ReservationService {
 	private String newReference() {
 		for (int attempt = 0; attempt < 20; attempt++) {
 			var sb = new StringBuilder("ANA-");
-			for (int i = 0; i < 6; i++) {
+			for (int i = 0; i < 10; i++) {
 				sb.append(REF_ALPHABET.charAt(random.nextInt(REF_ALPHABET.length())));
 			}
 			if (!reservations.referenceExists(sb.toString())) {

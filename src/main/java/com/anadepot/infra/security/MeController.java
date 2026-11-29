@@ -48,7 +48,7 @@ class MeController {
 		}
 	}
 
-	record MeResponse(UUID userId, String email, boolean emailVerified, boolean staff, boolean mfaRequired, boolean mfaRecovered, String role, List<String> permissions, UUID customerProfileId,
+	record MeResponse(UUID userId, String email, boolean emailVerified, boolean staff, boolean mfaRequired, boolean mfaRecovered, String role, List<String> roles, List<String> permissions, UUID customerProfileId,
 			String accountStatus, Profile profile, Preferences preferences, List<String> capabilities) {
 	}
 
@@ -91,7 +91,7 @@ class MeController {
 				capabilities.add(COMPLETE_STAFF_MFA);
 			}
 		}
-		return new MeResponse(userId, jwt.getClaimAsString("email"), emailVerified(jwt), staff, mfaRequired, authorities.contains(StaffAuthoritiesConverter.MFA_RECOVERED), role, permissions,
+		return new MeResponse(userId, jwt.getClaimAsString("email"), emailVerified(jwt), staff, mfaRequired, authorities.contains(StaffAuthoritiesConverter.MFA_RECOVERED), role, role == null ? List.of() : List.of(role), permissions,
 				customer == null ? null : customer.id(), suspended ? "SUSPENDED" : "ACTIVE", profile(jwt, customer), Preferences.of(settings), List.copyOf(capabilities));
 	}
 

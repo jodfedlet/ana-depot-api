@@ -102,6 +102,32 @@ public class R2ObjectStorage implements ObjectStorage, AutoCloseable {
 	}
 
 	@Override
+	public Optional<byte[]> read(String objectKey) {
+		try {
+			return Optional.of(client.getObjectAsBytes(r -> r.bucket(bucket).key(objectKey)).asByteArray());
+		} catch (NoSuchKeyException e) {
+			return Optional.empty();
+		} catch (S3Exception e) {
+			if (e.statusCode() == 404) {
+				return Optional.empty();
+			}
+			throw unavailable("read", e);
+		} catch (RuntimeException e) {
+			throw unavailable("read", e);
+		}
+	}
+
+	@Override
+	public void put(String objectKey, byte[] body, String contentType) {
+		try {
+			client.putObject(r -> r.bucket(bucket).key(objectKey).contentType(contentType).contentLength((long) body.length),
+					software.amazon.awssdk.core.sync.RequestBody.fromBytes(body));
+		} catch (RuntimeException e) {
+			throw unavailable("put", e);
+		}
+	}
+
+	@Override
 	public void delete(String objectKey) {
 		try {
 			client.deleteObject(r -> r.bucket(bucket).key(objectKey));     // S3 semantics: deleting a missing key succeeds

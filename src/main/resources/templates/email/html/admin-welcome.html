@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!--/* admin-welcome: account message (no reservation). Layout, colours and every block live in html/fragments.html. */-->
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.adminWelcome.title}, #{email.adminWelcome.preheader}, ~{::main})}">
+<body>
+<th:block th:fragment="main">
+<p th:replace="~{html/fragments :: paragraph(#{email.adminWelcome.intro})}"></p>
+<table th:replace="~{html/fragments :: roleBox}"></table>
+<p th:replace="~{html/fragments :: paragraph(#{email.adminWelcome.next})}"></p>
+<table th:replace="~{html/fragments :: button(${v.actionUrl()}, #{email.account.button.admin})}"></table>
+<th:block th:if="${v.actionUrl() == null}"><p th:replace="~{html/fragments :: paragraph(#{email.account.nolink})}"></p></th:block>
+</th:block>
+</body>
+</html>

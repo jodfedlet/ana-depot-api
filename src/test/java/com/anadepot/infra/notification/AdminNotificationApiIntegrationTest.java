@@ -52,6 +52,11 @@ class AdminNotificationApiIntegrationTest extends ApiTestSupport {
 		now = Instant.now().plusSeconds(120);
 	}
 
+	/** The messages that reached the reservation's customer. The staff sign-ins of these tests legitimately queue their own account welcome, which is not what is counted here. */
+	private List<OutgoingMail> customerMails() {
+		return transport.sent.stream().filter(m -> m.to().equals("client@example.com")).toList();
+	}
+
 	private Reservation submit(String email) {
 		return reservations.submit(new SubmitReservationCommand(List.of(line(mattress, 1, SupportedCurrency.HTG)), new Contact("Marie", "Exemple", "+509", "3" + String.format("%07d", (long) (Math.random() * 9_999_999)), email),
 				"fr", NotificationFlowIntegrationTest.SNAPSHOT, Actor.guest(), key()));
@@ -148,7 +153,7 @@ class AdminNotificationApiIntegrationTest extends ApiTestSupport {
 		// retrying twice is refused: the message is already back in the queue
 		post(ADMIN + "/" + id + "/retry", null, staff, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("notification_not_retryable"));
 		dispatcher.dispatchOnce(now);
-		assertThat(transport.sent).hasSize(1);
+		assertThat(customerMails()).hasSize(1);
 		assertThat(json(ADMIN + "?reservationId=" + r.id(), staff).get("items").get(0).get("status").asString()).isEqualTo(NotificationStatus.SENT.name());
 		// a message that was SENT, skipped or never failed cannot be "retried": no duplicate customer message can be provoked from the screen
 		post(ADMIN + "/" + id + "/retry", null, staff, null).andExpect(status().isConflict());
@@ -193,7 +198,7 @@ class AdminNotificationApiIntegrationTest extends ApiTestSupport {
 		assertThat(statuses.stream().filter(s -> s == 200).count()).isEqualTo(1);
 		assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(3);
 		dispatcher.dispatchOnce(now);
-		assertThat(transport.sent).hasSize(1);                                              // one retry, one message
+		assertThat(customerMails()).hasSize(1);                                             // one retry, one message
 		assertThat(NotificationType.valueOf("RESERVATION_SUBMITTED")).isNotNull();
 	}
 }

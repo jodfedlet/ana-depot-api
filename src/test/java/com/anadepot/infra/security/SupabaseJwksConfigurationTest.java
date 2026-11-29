@@ -101,16 +101,16 @@ class SupabaseJwksConfigurationTest {
 
 	@Test
 	void theIssuerIsDerivedFromTheProjectUrlOnlyWhenNoIssuerIsSet() {
-		assertThat(new AnaProperties.Security("https://project-ref.supabase.co/", null, null, "authenticated", null).effectiveIssuer()).isEqualTo(ISSUER);
-		assertThat(new AnaProperties.Security("https://project-ref.supabase.co", "", null, "authenticated", null).effectiveIssuer()).isEqualTo(ISSUER);
-		assertThat(new AnaProperties.Security("https://project-ref.supabase.co", "https://other/auth/v1", null, "authenticated", null).effectiveIssuer()).isEqualTo("https://other/auth/v1");
-		assertThat(new AnaProperties.Security(null, null, null, "authenticated", null).effectiveIssuer()).isNull();
-		assertThat(new AnaProperties.Security(" ", " ", null, "authenticated", null).effectiveIssuer()).isNull();
+		assertThat(new AnaProperties.Security("https://project-ref.supabase.co/", null, null, "authenticated").effectiveIssuer()).isEqualTo(ISSUER);
+		assertThat(new AnaProperties.Security("https://project-ref.supabase.co", "", null, "authenticated").effectiveIssuer()).isEqualTo(ISSUER);
+		assertThat(new AnaProperties.Security("https://project-ref.supabase.co", "https://other/auth/v1", null, "authenticated").effectiveIssuer()).isEqualTo("https://other/auth/v1");
+		assertThat(new AnaProperties.Security(null, null, null, "authenticated").effectiveIssuer()).isNull();
+		assertThat(new AnaProperties.Security(" ", " ", null, "authenticated").effectiveIssuer()).isNull();
 	}
 
 	@Test
 	void theProductionDecoderIsBuiltFromTheDerivedIssuerAndTheOverride() throws Exception {
-		var props = new AnaProperties(null, null, null, new AnaProperties.Security("https://project-ref.supabase.co", null, jwksUrl, "authenticated", null), null, null, null);
+		var props = new AnaProperties(null, null, null, new AnaProperties.Security("https://project-ref.supabase.co", null, jwksUrl, "authenticated"), null, null, null);
 		var decoder = new SecurityConfig().jwtDecoder(props);
 		assertThat(decoder.decode(token(trusted, ISSUER)).getIssuer().toString()).isEqualTo(ISSUER);
 	}

@@ -1,0 +1,20 @@
+[(#{email.accountInvitation.title})]
+[# th:if="${!#strings.isEmpty(v.firstName())}"][(#{email.greeting(${v.firstName()})})][/][# th:if="${#strings.isEmpty(v.firstName())}"][(#{email.greeting.anonymous})][/]
+
+[(#{email.accountInvitation.intro})]
+
+[(#{email.accountInvitation.next})]
+[# th:if="${v.actionUrl() != null}"][(${v.actionUrl()})]
+[/][# th:if="${v.actionUrl() == null}"][(#{email.account.nolink})]
+[/]
+[# th:if="${v.support().present()}"]
+[(#{email.support.title})] [(#{email.support.text})]
+[# th:if="${!#strings.isEmpty(v.support().email())}"][(${v.support().email()})]
+[/][# th:if="${!#strings.isEmpty(v.support().phone())}"][(${v.support().phone()})]
+[/][/]
+--
+[(#{email.footer.account(${v.brandName()})})]
+[(#{email.footer.account.notyou})]
+[# th:if="${v.termsUrl() != null}"][(#{email.footer.terms})] : [(${v.termsUrl()})]
+[/][# th:if="${v.privacyUrl() != null}"][(#{email.footer.privacy})] : [(${v.privacyUrl()})]
+[/]

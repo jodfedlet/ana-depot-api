@@ -23,6 +23,9 @@ class UserAccountEntity {
 	String preferredLocale;
 	Instant statusChangedAt;
 	UUID statusChangedBy;
+	String email;
+	String displayName;
+	Instant onboardedAt;
 	Instant createdAt;
 	Instant updatedAt;
 	@jakarta.persistence.Version

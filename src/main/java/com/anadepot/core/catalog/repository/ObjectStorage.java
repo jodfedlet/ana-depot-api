@@ -17,6 +17,12 @@ public interface ObjectStorage {
 	/** What is actually stored under the key (size, content type, first bytes), or empty if nothing is there. */
 	Optional<StoredObject> inspect(String objectKey, int headBytes);
 
+	/** The whole object, or empty if nothing is there. Callers enforce the size limit before reading. */
+	Optional<byte[]> read(String objectKey);
+
+	/** Replaces the object. Used after an upload has been checked, to store the sanitized image only. */
+	void put(String objectKey, byte[] body, String contentType);
+
 	/** Idempotent: deleting a missing object is not an error. */
 	void delete(String objectKey);
 

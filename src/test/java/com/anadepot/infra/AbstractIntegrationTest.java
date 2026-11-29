@@ -98,6 +98,12 @@ public abstract class AbstractIntegrationTest {
 		return reservations.submit(new SubmitReservationCommand(List.of(lines), contact("0000 " + (1000 + (int) (Math.random() * 8999))), "fr", PICKUP, Actor.guest(), key));
 	}
 
+	/** A signed-in customer: guest quantity and pending-phone caps do not apply. Each call is a distinct account. */
+	protected Reservation submitAsCustomer(String key, SubmitReservationCommand.Line... lines) {
+		return reservations.submit(new SubmitReservationCommand(List.of(lines), contact("0000 " + (1000 + (int) (Math.random() * 8999))), "fr", PICKUP,
+				new com.anadepot.core.shared.Actor(com.anadepot.core.shared.ActorKind.CUSTOMER, UUID.randomUUID()), key));
+	}
+
 	/** Submits through the use case for a given phone number. */
 	protected Reservation submit(String key, SubmitReservationCommand.Line line, String phone) {
 		return reservations.submit(new SubmitReservationCommand(List.of(line), contact(phone), "fr", PICKUP, Actor.guest(), key));

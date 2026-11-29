@@ -103,11 +103,12 @@ class AdminReportApiIntegrationTest extends ApiTestSupport {
 	@Test
 	void paymentsReportReceivedReversedAndAdjustedPerCurrencyAndNetIsTheirSum() throws Exception {
 		var before = report("/payments");
-		var r = ready(submit(key(), line(mattress, 1, SupportedCurrency.HTG), line(mattress, 1, SupportedCurrency.USD)));
+		var r = ready(submit(key(), line(mattress, 1, SupportedCurrency.HTG)));
+		var usdReservation = ready(submit(key(), line(mattress, 1, SupportedCurrency.USD)));
 		var received = payments.record(new RecordPaymentCommand(r.id(), htg("1000.00"), PaymentMethod.CASH_AT_PICKUP, Instant.now(), staff, null, null, key()));
-		payments.record(new RecordPaymentCommand(r.id(), usd("30.00"), PaymentMethod.CASH_AT_PICKUP, Instant.now(), staff, null, null, key()));
+		payments.record(new RecordPaymentCommand(usdReservation.id(), usd("30.00"), PaymentMethod.CASH_AT_PICKUP, Instant.now(), staff, null, null, key()));
 		payments.reverse(received.id(), "wrong", staff, key());
-		payments.adjust(r.id(), usd("5.00"), "tip", staff, key());
+		payments.adjust(usdReservation.id(), usd("5.00"), "tip", staff, key());
 		var after = report("/payments");
 		var t0 = before.get("totals");
 		var t1 = after.get("totals");

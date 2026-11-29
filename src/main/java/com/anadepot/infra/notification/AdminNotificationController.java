@@ -56,11 +56,11 @@ class AdminNotificationController {
 			@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
 		var result = service.list(new NotificationQuery(parse(NotificationStatus.class, status), parse(NotificationType.class, type), reservationId), new PageRequest(page, size));
 		var refs = new java.util.HashMap<UUID, String>();
-		var ids = result.items().stream().map(Notification::reservationId).distinct().toList();
+		var ids = result.items().stream().map(Notification::reservationId).filter(java.util.Objects::nonNull).distinct().toList();
 		if (!ids.isEmpty()) {
 			jpa.referencesOf(ids).forEach(row -> refs.put((UUID) row[0], (String) row[1]));
 		}
-		return new Page(result.items().stream().map(n -> item(n, refs.get(n.reservationId()))).toList(), result.page(), result.size(), result.totalItems(), result.totalPages());
+		return new Page(result.items().stream().map(n -> item(n, n.reservationId() == null ? null : refs.get(n.reservationId()))).toList(), result.page(), result.size(), result.totalItems(), result.totalPages());
 	}
 
 	@GetMapping("/summary")
@@ -74,7 +74,7 @@ class AdminNotificationController {
 	@PostMapping("/{id}/retry")
 	Item retry(@PathVariable UUID id, Authentication authentication) {
 		var n = service.retry(id, Actors.staff(authentication));
-		return item(n, jpa.referencesOf(List.of(n.reservationId())).stream().map(r -> (String) r[1]).findFirst().orElse(null));
+		return item(n, n.reservationId() == null ? null : jpa.referencesOf(List.of(n.reservationId())).stream().map(r -> (String) r[1]).findFirst().orElse(null));
 	}
 
 	private static Item item(Notification n, String reference) {

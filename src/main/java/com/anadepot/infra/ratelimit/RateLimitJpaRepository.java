@@ -14,6 +14,9 @@ interface RateLimitJpaRepository extends JpaRepository<RateLimitCounterEntity, R
 
 	boolean existsByBucketAndWindowStart(String bucket, Instant windowStart);
 
+	@Query("select c.requestCount from RateLimitCounterEntity c where c.bucket = :bucket and c.windowStart = :windowStart")
+	Integer requestCount(String bucket, Instant windowStart);
+
 	@Modifying
 	@Query("delete from RateLimitCounterEntity c where c.windowStart < :before")
 	int deleteOlderThan(Instant before);

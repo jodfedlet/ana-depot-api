@@ -83,7 +83,7 @@ class ReservationLookupApiIntegrationTest extends ReservationHttpSupport {
 	void theCustomerSeesTheProgressButNeverInternalNotesStaffIdentitiesOrStaffWrittenReasons() throws Exception {
 		var mattress = stockedMattress(10);
 		var phone = freshPhone();
-		var created = reserve(request(phone, line(mattress, 2, "HTG"), line(mattress, 1, "USD")), null);
+		var created = reserve(request(phone, line(mattress, 2, "HTG")), null);
 		var id = UUID.fromString(created.get("id").asString());
 		var ref = created.get("reference").asString();
 
@@ -105,7 +105,8 @@ class ReservationLookupApiIntegrationTest extends ReservationHttpSupport {
 		assertThat(view.get("events").get(2).get("note").asString()).isEqualTo("Votre commande est en preparation");
 		assertThat(view.get("events").get(3).get("cancelledBy").asString()).isEqualTo("STORE");
 		assertThat(view.get("status").asString()).isEqualTo("CANCELLED");
-		assertThat(view.get("totals")).hasSize(2);
+		assertThat(view.get("totals")).hasSize(1);
+		assertThat(view.get("totals").get(0).get("currency").asString()).isEqualTo("HTG");
 	}
 
 	@Test

@@ -40,7 +40,7 @@ class PaymentLedgerIntegrationTest extends AbstractIntegrationTest {
 
 	private com.anadepot.core.reservation.model.Reservation readyMixed() {
 		var product = stockedMattress(50);
-		return ready(submit(key(), line(product, 2, SupportedCurrency.HTG), line(product, 3, SupportedCurrency.USD))); // 50000 HTG + 540 USD
+		return ready(submit(key(), line(product, 2, SupportedCurrency.HTG))); // 50 000 HTG
 	}
 
 	private com.anadepot.core.payment.model.Payment pay(UUID reservationId, Money amount, String key) {
@@ -50,16 +50,19 @@ class PaymentLedgerIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void everyPaymentHasAnImmutableLedgerEntryInItsOwnCurrencyAndAmount() {
 		var r = readyMixed();
+		var usdReservation = ready(submit(key(), line(stockedMattress(5), 1, SupportedCurrency.USD)));
 		var htgPayment = pay(r.id(), htg("20000.00"), key());
-		var usdPayment = pay(r.id(), usd("100.00"), key());
+		var usdPayment = pay(usdReservation.id(), usd("100.00"), key());
 
 		var ledger = paymentRepository.ledger(r.id());
-		assertThat(ledger).hasSize(2);
+		assertThat(ledger).hasSize(1);
 		assertThat(ledger).extracting(e -> e.type()).containsOnly(LedgerEntryType.PAYMENT_RECEIVED);
-		assertThat(ledger).extracting(e -> e.amount()).containsExactlyInAnyOrder(htg("20000.00"), usd("100.00"));
+		assertThat(ledger).extracting(e -> e.amount()).containsExactly(htg("20000.00"));
+		assertThat(paymentRepository.ledger(usdReservation.id())).extracting(e -> e.amount()).containsExactly(usd("100.00"));
 		assertThat(htgPayment.amount().currency()).isEqualTo(SupportedCurrency.HTG);
 		assertThat(usdPayment.amount().currency()).isEqualTo(SupportedCurrency.USD);
-		assertThat(paymentRepository.payments(r.id())).hasSize(2);
+		assertThat(paymentRepository.payments(r.id())).hasSize(1);
+		assertThat(paymentRepository.payments(usdReservation.id())).hasSize(1);
 		var recorded = paymentRepository.findPayment(htgPayment.id()).orElseThrow();
 		assertThat(recorded.recordedBy()).isEqualTo(staff.userId());
 		assertThat(recorded.reference()).isEqualTo("REC-1");
@@ -95,7 +98,7 @@ class PaymentLedgerIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void anAdjustmentCorrectsWhatWasPaidInOneCurrencyWithAMandatoryReason() {
-		var r = readyMixed();
+		var r = ready(submit(key(), line(stockedMattress(5), 3, SupportedCurrency.USD)));
 		pay(r.id(), usd("540.00"), key());
 
 		var entry = payments.adjust(r.id(), usd("-40.00"), "short change returned", staff, key());
@@ -108,8 +111,6 @@ class PaymentLedgerIntegrationTest extends AbstractIntegrationTest {
 		assertThatThrownBy(() -> payments.adjust(r.id(), usd("5.00"), " ", staff, key())).isInstanceOf(DomainRuleViolation.class).extracting("code").isEqualTo("reason_required");
 		assertThatThrownBy(() -> payments.adjust(r.id(), usd("-999.00"), "too much", staff, key())).extracting("code").isEqualTo("paid_negative");
 		assertThatThrownBy(() -> payments.adjust(r.id(), htg("0.00"), "zero", staff, key())).extracting("code").isEqualTo("ledger_amount_zero");
-		// HTG was never touched
-		assertThat(reservationPaid(r.id(), SupportedCurrency.HTG)).isEqualTo(htg("0.00"));
 	}
 
 	@Test

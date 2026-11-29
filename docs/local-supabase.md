@@ -120,7 +120,6 @@ Setup: `SUPABASE_JWT_ISSUER=http://127.0.0.1:54321/auth/v1`, default audience `a
 | No token / tampered payload / tampered signature / `alg=none` | 401 |
 | Customer on `/api/v1/admin/x`; anonymous | 403; 401 |
 | Public catalog anonymous | 200 |
-| First admin bootstrap on a fresh database (`ANA_BOOTSTRAP_ADMIN_SUBJECT=<real user id>`), flyway 1..5 applied | staff `/me` `staff:true`; `/admin/x` 404 (authorized, no endpoint yet); `/actuator/metrics` 200 for staff, 403 for customer |
 | Customer sets `user_metadata.is_admin/role/staff` via the real Auth API, re-logs in | token carries them; backend: `staff:false`, admin 403 |
 | Wrong audience configured (`service_role`) | 401 |
 | Wrong issuer configured | 401 |

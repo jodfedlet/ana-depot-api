@@ -21,7 +21,15 @@ public enum NotificationType {
 	/** A hosted checkout ended as FAILED according to a verified provider event. */
 	PAYMENT_FAILED("payment-failed"),
 	/** A hosted checkout session expired according to a verified provider event. */
-	CHECKOUT_EXPIRED("checkout-expired");
+	CHECKOUT_EXPIRED("checkout-expired"),
+	/** First sign-in of a person with no staff role (account messages reference the account, not a reservation). */
+	CUSTOMER_WELCOME("customer-welcome"),
+	/** First sign-in of a Manager or Staff member whose role comes from the identity provider. */
+	STAFF_WELCOME("staff-welcome"),
+	/** First sign-in of an Owner (provider role "admin"). */
+	ADMIN_WELCOME("admin-welcome"),
+	/** A person was invited to the application by an administrator (the sign-in link itself is sent by Supabase Auth). */
+	ACCOUNT_INVITATION("account-invitation");
 
 	private final String template;
 
@@ -40,7 +48,7 @@ public enum NotificationType {
 	 */
 	public boolean important() {
 		return switch (this) {
-			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED -> true;
+			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED, ACCOUNT_INVITATION -> true;
 			default -> false;
 		};
 	}
@@ -48,6 +56,11 @@ public enum NotificationType {
 	/** Messages that a PUBLIC action (a reservation form, a checkout) can cause: the only ones the per-address throttle may hold back. */
 	public boolean customerTriggered() {
 		return this == RESERVATION_SUBMITTED || this == PAYMENT_FAILED || this == CHECKOUT_EXPIRED;
+	}
+
+	/** Messages about a person's account (no reservation behind them): the recipient address is read from the account at send time. */
+	public boolean isAccount() {
+		return this == CUSTOMER_WELCOME || this == STAFF_WELCOME || this == ADMIN_WELCOME || this == ACCOUNT_INVITATION;
 	}
 
 	public boolean isPayment() {

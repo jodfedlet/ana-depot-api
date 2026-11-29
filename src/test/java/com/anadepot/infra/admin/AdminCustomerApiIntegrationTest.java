@@ -57,20 +57,18 @@ class AdminCustomerApiIntegrationTest extends ReservationHttpSupport {
 		var phone = freshPhone();
 		reserve(request(phone, line(mattress, 2, "HTG")), null);
 		reserve(request(phone, line(mattress, 1, "USD")), null);
-		var found = findByPhone(phone);
-		assertThat(found.get("kind").asString()).isEqualTo("GUEST");
-		assertThat(found.get("hasAccount").asBoolean()).isFalse();
-		assertThat(found.get("activity").get("reservations").asInt()).isEqualTo(2);
-		assertThat(found.get("activity").get("lastReservationAt").isNull()).isFalse();
-		assertThat(found.get("summary").isNull()).isTrue();                              // lists stay light
-
-		var id = found.get("id").asString();
-		var detail = JSON.readTree(get(BASE + "/" + id, staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-		assertThat(detail.get("summary").get("reservationsByStatus").get("PENDING_REVIEW").asInt()).isEqualTo(2);
-		assertThat(detail.get("summary").get("openDueByCurrency").get("HTG").asString()).isEqualTo("50000.00");      // two mattresses at 25000.00
-		assertThat(detail.get("summary").get("openDueByCurrency").get("USD").asString()).isEqualTo("180.00");        // never added to the HTG figure
-		assertThat(detail.get("summary").get("collectedByCurrency").size()).isZero();
-		get("/api/v1/admin/reservations?customerId=" + id, staffToken).andExpect(jsonPath("$.totalItems").value(2));
+		var page = JSON.readTree(get(BASE + "?q=" + phone, staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		assertThat(page.get("totalItems").asInt()).isEqualTo(2);                         // same phone, two unverified guests: never merged
+		var dues = new java.util.HashMap<String, String>();
+		for (var item : page.get("items")) {
+			assertThat(item.get("kind").asString()).isEqualTo("GUEST");
+			assertThat(item.get("hasAccount").asBoolean()).isFalse();
+			assertThat(item.get("activity").get("reservations").asInt()).isEqualTo(1);
+			var detail = JSON.readTree(get(BASE + "/" + item.get("id").asString(), staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+			detail.get("summary").get("openDueByCurrency").properties().forEach(e -> dues.put(e.getKey(), e.getValue().asString()));
+			get("/api/v1/admin/reservations?customerId=" + item.get("id").asString(), staffToken).andExpect(jsonPath("$.totalItems").value(1));
+		}
+		assertThat(dues).containsEntry("HTG", "50000.00").containsEntry("USD", "180.00");
 		get(BASE + "/" + UUID.randomUUID(), staffToken).andExpect(status().isNotFound());
 	}
 

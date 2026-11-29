@@ -282,6 +282,22 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 	}
 
 	@Override
+	public void lockGuestPhone(String lockKey) {
+		// Held until this transaction ends. The result is void in PostgreSQL; we only need the lock.
+		em.createNativeQuery("select pg_advisory_xact_lock(hashtextextended(cast(:lockKey as text), 0))").setParameter("lockKey", lockKey).getSingleResult();
+	}
+
+	@Override
+	public int countPendingGuestReservations(String dialCode, String normalizedPhone) {
+		return (int) jpa.countPendingGuest(dialCode, normalizedPhone);
+	}
+
+	@Override
+	public java.util.List<java.util.UUID> findPendingPastReview(java.time.Instant cutoff, int limit) {
+		return jpa.pendingPastReview(cutoff, org.springframework.data.domain.PageRequest.of(0, limit));
+	}
+
+	@Override
 	public java.util.List<java.util.UUID> findReadyPastDeadline(java.time.Instant now, int limit) {
 		return jpa.readyPastDeadline(now, org.springframework.data.domain.PageRequest.of(0, limit));
 	}

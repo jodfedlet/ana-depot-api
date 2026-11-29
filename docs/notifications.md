@@ -22,6 +22,18 @@ NotificationDispatcher (scheduled, any number of workers)             ▼
 * **Layering:** `core.notification` is plain Java (model, ports `NotificationRepository`, `NotificationRecorder`, `NotificationAdminService`, `serviceImpl`). `infra.notification` holds JPA, JavaMailSender, Thymeleaf, the dispatcher and the controller. `core` imports no mail or template library (`ArchitectureTest`).
 * **Truth at send time:** content is built when the message is sent, from the current records, and a message about a state the reservation has left is **not sent** (`state_changed`, status DEAD, visible): "ready for pickup" is never mailed after the reservation was collected. A message older than its limit is not sent either (see "Outcomes that are not failures"): for example one that waited while mail was disabled.
 
+## 1b. Account messages (welcome, invitation) and the delivery log
+`NotificationType` also holds **account** messages (`isAccount()`): `CUSTOMER_WELCOME`, `STAFF_WELCOME`, `ADMIN_WELCOME` and `ACCOUNT_INVITATION`. They go through exactly the same queue, dispatcher, retry/backoff, renderer and layout as reservation messages. Differences: the row references the **account** (`notifications.account_id`, V24), the address and name are read from `user_accounts` at send time (never stored in the queue), and the layout prints the account footer because there is no reservation reference.
+
+| Notification | Emitted by | Dedupe key | Sent when |
+|---|---|---|---|
+| `CUSTOMER_WELCOME` / `STAFF_WELCOME` / `ADMIN_WELCOME` | `UserSynchronizerImpl` at a person's FIRST synchronized sign-in (type by their staff role: none / Manager or Staff / Owner) | type + user id; the account's `onboarded_at` is set in the same transaction | the account has a valid address; a staff/admin welcome is **not sent** (SUPERSEDED) if the role was withdrawn meanwhile; an address the provider reports as unverified is welcomed after it is verified |
+| `ACCOUNT_INVITATION` | nothing emits it automatically: the invitation LINK is Supabase Auth's own e-mail (Dashboard > Authentication > Users > Invite). The template exists, is rendered and tested, and is ready for an administrative workflow that wants to add a store-branded note | type + user id | important type: kept 14 days |
+
+Language: the account's preferred language (`fr` / `ht`), otherwise French, the existing fallback. Authentication e-mails (address verification, password recovery, the invitation link) stay in Supabase Auth and are customized in the Supabase dashboard (Authentication > Email Templates); this application does not duplicate them.
+
+**Delivery log:** every attempt appends a line to `notification_deliveries` (V24: notification, attempt number, outcome `SENT` / `CAPTURED` / `RETRY` / `DEAD` / `EXPIRED` / `SUPERSEDED`, a non personal error code, time), written in the same transaction as the state change. Never the address or the body. Failures also go to the application log (type, id, code) and the `anadepot.notifications` metrics.
+
 ## 2. Event catalog
 Each event is emitted from exactly one backend operation, inside its transaction. Dedupe key = one message per business fact.
 

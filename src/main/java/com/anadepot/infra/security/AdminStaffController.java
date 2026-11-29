@@ -35,8 +35,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/admin/staff")
 class AdminStaffController {
 
-	/** {@code initial}: the first administrator, provisioned from configuration rather than invited (no inviter). */
-	record MemberView(UUID userId, boolean active, String role, int recoveryCodesRemaining, boolean you, boolean initial, String displayName, String email, String note, Instant joinedAt, Instant updatedAt) {
+	/** {@code initial}: the first administrator, provisioned from configuration rather than invited (no inviter). {@code identityManaged}: access follows the sign-in provider's administrator role and can only be changed there. */
+	record MemberView(UUID userId, boolean active, String role, int recoveryCodesRemaining, boolean you, boolean initial, String displayName, String email, String note, Instant joinedAt, Instant updatedAt,
+			boolean identityManaged) {
 
 		/** Personal data: never printed. */
 		@Override
@@ -122,7 +123,7 @@ class AdminStaffController {
 
 	private static MemberView view(StaffMember m, CustomerJpaRepository.AccountName name, String callerId, int codes) {
 		var display = name == null ? null : ((name.firstName() == null ? "" : name.firstName()) + " " + (name.lastName() == null ? "" : name.lastName())).strip();
-		return new MemberView(m.userId(), m.active(), m.role().name(), codes, m.userId().toString().equals(callerId), m.grantedBy() == null, display == null || display.isEmpty() ? null : display, name == null ? null : name.email(), m.note(),
-				m.grantedAt(), m.updatedAt());
+		return new MemberView(m.userId(), m.active(), m.role().name(), codes, m.userId().toString().equals(callerId), m.grantedBy() == null && !m.externallyManaged(), display == null || display.isEmpty() ? null : display, name == null ? null : name.email(), m.note(),
+				m.grantedAt(), m.updatedAt(), m.externallyManaged());
 	}
 }

@@ -34,6 +34,7 @@ class NotificationEntity {
 	Instant createdAt;
 	Instant updatedAt;
 	Instant revivedAt;
+	UUID accountId;
 
 	protected NotificationEntity() {
 	}

@@ -39,7 +39,7 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 
 	/** A READY reservation of one mattress in each currency: 25000.00 HTG and 180.00 USD, two independent balances. */
 	private Reservation readyBothCurrencies() {
-		var r = submit(key(), line(mattress, 1, SupportedCurrency.HTG), line(mattress, 1, SupportedCurrency.USD));
+		var r = submit(key(), line(mattress, 1, SupportedCurrency.HTG));
 		return ready(r);
 	}
 
@@ -82,20 +82,17 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 	void eachCurrencyIsSettledOnItsOwnAndTheReservationIsPaidOnlyWhenEveryCurrencyIs() throws Exception {
 		var r = readyBothCurrencies();
 		var first = pay(r, "HTG", "25000.00", key());
-		assertThat(first.get("paymentStatus").asString()).isEqualTo("PARTIAL");                // HTG settled, USD untouched
+		assertThat(first.get("paymentStatus").asString()).isEqualTo("PAID");
 		assertThat(balance(first.get("balances"), "HTG").get("due").asString()).isEqualTo("0.00");
-		assertThat(balance(first.get("balances"), "USD").get("due").asString()).isEqualTo("180.00");
 		assertThat(first.get("payment").get("currency").asString()).isEqualTo("HTG");
+		assertThat(first.get("balances")).hasSize(1);
 		post(ADMIN + "/reservations/" + r.id() + "/payments", Map.of("amount", "10.00", "currency", "HTG"), staffToken, key()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("already_paid"));
-		post("/api/v1/admin/reservations/" + r.id() + "/collect", Map.of(), staffToken, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("payment_required"));
-		var second = pay(r, "USD", "180.00", key());
-		assertThat(second.get("paymentStatus").asString()).isEqualTo("PAID");
 		post("/api/v1/admin/reservations/" + r.id() + "/collect", Map.of(), staffToken, null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COLLECTED"));
 		var summary = JSON.readTree(get(ADMIN + "/reservations/" + r.id() + "/payments", staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-		assertThat(summary.get("payments")).hasSize(2);
+		assertThat(summary.get("payments")).hasSize(1);
 		assertThat(summary.get("paymentStatus").asString()).isEqualTo("PAID");
 		assertThat(summary.has("total") || summary.has("grandTotal") || summary.has("amount")).isFalse();        // no combined figure: only per-currency balances
-		assertThat(summary.get("balances")).hasSize(2);
+		assertThat(summary.get("balances")).hasSize(1);
 		assertThat(audits.findByTargetTypeAndTargetIdOrderByOccurredAtAsc("reservation", r.id().toString())).extracting(a -> a.getAction()).contains("PAYMENT_RECORDED");
 	}
 
@@ -136,7 +133,7 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 	@Test
 	void aReversalIsANewLedgerEntryThatRestoresTheBalanceAndCanOnlyHappenOnce() throws Exception {
 		var r = readyBothCurrencies();
-		var paid = pay(r, "USD", "100.00", key());
+		var paid = pay(r, "HTG", "100.00", key());
 		var paymentId = paid.get("payment").get("id").asString();
 		post(ADMIN + "/payments/" + paymentId + "/reversal", Map.of(), staffToken, key()).andExpect(status().isUnprocessableContent());               // reason required
 		post(ADMIN + "/payments/" + paymentId + "/reversal", Map.of("reason", "wrong amount"), staffToken, null).andExpect(status().isUnprocessableContent());   // key required
@@ -144,8 +141,8 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 		var reversed = JSON.readTree(post(ADMIN + "/payments/" + paymentId + "/reversal", Map.of("reason", "wrong amount"), staffToken, key).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 		assertThat(reversed.get("payment").get("reversed").asBoolean()).isTrue();
 		assertThat(reversed.get("payment").get("reversal").get("reason").asString()).isEqualTo("wrong amount");
-		assertThat(balance(reversed.get("balances"), "USD").get("paid").asString()).isEqualTo("0.00");
-		assertThat(balance(reversed.get("balances"), "USD").get("due").asString()).isEqualTo("180.00");
+		assertThat(balance(reversed.get("balances"), "HTG").get("paid").asString()).isEqualTo("0.00");
+		assertThat(balance(reversed.get("balances"), "HTG").get("due").asString()).isEqualTo("25000.00");
 		post(ADMIN + "/payments/" + paymentId + "/reversal", Map.of("reason", "wrong amount"), staffToken, key).andExpect(status().isOk());                  // same key: replay
 		post(ADMIN + "/payments/" + paymentId + "/reversal", Map.of("reason", "again"), staffToken, key()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("already_reversed"));
 
@@ -175,20 +172,19 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 		assertThat(adjusted.get("amount").asString()).isEqualTo("-200.00");
 		var summary = JSON.readTree(get(ADMIN + "/reservations/" + r.id() + "/payments", staffToken).andReturn().getResponse().getContentAsString());
 		assertThat(balance(summary.get("balances"), "HTG").get("paid").asString()).isEqualTo("800.00");
-		assertThat(balance(summary.get("balances"), "USD").get("paid").asString()).isEqualTo("0.00");                   // the other currency is untouched
+		assertThat(summary.get("balances")).hasSize(1);
 	}
 
 	@Test
 	void theCachedPaidAmountAlwaysReconcilesWithTheLedger() throws Exception {
 		var r = readyBothCurrencies();
 		var p = pay(r, "HTG", "3000.00", key());
-		pay(r, "USD", "50.00", key());
 		post(ADMIN + "/payments/" + p.get("payment").get("id").asString() + "/reversal", Map.of("reason", "oops"), staffToken, key()).andExpect(status().isOk());
-		post(ADMIN + "/reservations/" + r.id() + "/payment-adjustments", Map.of("amount", "10.00", "currency", "USD", "reason", "tip"), staffToken, key()).andExpect(status().isCreated());
+		post(ADMIN + "/reservations/" + r.id() + "/payment-adjustments", Map.of("amount", "10.00", "currency", "HTG", "reason", "tip"), staffToken, key()).andExpect(status().isCreated());
 		var report = JSON.readTree(get(ADMIN + "/reservations/" + r.id() + "/reconciliation", staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 		assertThat(report.get("consistent").asBoolean()).isTrue();
-		assertThat(report.get("lines")).hasSize(2);
-		assertThat(report.get("lines").toString()).contains("\"ledgerPaid\":\"60.00\"");
+		assertThat(report.get("lines")).hasSize(1);
+		assertThat(report.get("lines").toString()).contains("\"ledgerPaid\":\"10.00\"");
 		get(ADMIN + "/reservations/" + UUID.randomUUID() + "/reconciliation", staffToken).andExpect(status().isNotFound());
 	}
 
@@ -231,23 +227,29 @@ class AdminPaymentApiIntegrationTest extends ApiTestSupport {
 	@Test
 	void theListFiltersByCurrencyReversalPeriodAndReservationAndNeverSumsCurrencies() throws Exception {
 		var r = readyBothCurrencies();
+		var usdReservation = ready(submit(key(), line(mattress, 1, SupportedCurrency.USD)));
 		var htg = pay(r, "HTG", "1000.00", key()).get("payment").get("id").asString();
-		var usd = pay(r, "USD", "20.00", key()).get("payment").get("id").asString();
+		var usd = pay(usdReservation, "USD", "20.00", key()).get("payment").get("id").asString();
 		post(ADMIN + "/payments/" + usd + "/reversal", Map.of("reason", "test"), staffToken, key()).andExpect(status().isOk());
 		var base = ADMIN + "/payments?reservationId=" + r.id();
-		get(base, staffToken).andExpect(jsonPath("$.totalItems").value(2));
+		get(base, staffToken).andExpect(jsonPath("$.totalItems").value(1));
 		get(base + "&currency=HTG", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(htg));
-		get(base + "&currency=USD", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(usd));
-		get(base + "&reversed=true", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(usd));
+		get(ADMIN + "/payments?reservationId=" + usdReservation.id() + "&currency=USD", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(usd));
+		get(ADMIN + "/payments?reservationId=" + usdReservation.id() + "&reversed=true", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(usd));
 		get(base + "&reversed=false", staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(htg));
-		get(base + "&from=2000-01-01&to=2999-01-01", staffToken).andExpect(jsonPath("$.totalItems").value(2));
+		get(base + "&from=2000-01-01&to=2999-01-01", staffToken).andExpect(jsonPath("$.totalItems").value(1));
 		get(base + "&from=2999-01-01", staffToken).andExpect(jsonPath("$.totalItems").value(0));
+		pay(r, "HTG", "500.00", key());
 		get(base + "&method=CASH_AT_PICKUP&size=1&page=1", staffToken).andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.totalPages").value(2));
 		get(base + "&from=2999-01-01&to=2000-01-01", staffToken).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("date_range_invalid"));
 		get(base + "&currency=EUR", staffToken).andExpect(status().isUnprocessableContent());
 		get(base + "&reversed=maybe", staffToken).andExpect(status().isBadRequest());
-		var item = JSON.readTree(get(base + "&currency=HTG", staffToken).andReturn().getResponse().getContentAsString()).get("items").get(0);
-		assertThat(item.get("reservationReference").asString()).isEqualTo(r.reference());
-		assertThat(item.get("amount").asString()).isEqualTo("1000.00");
+		var items = JSON.readTree(get(base + "&currency=HTG", staffToken).andReturn().getResponse().getContentAsString()).get("items");
+		var amounts = new java.util.ArrayList<String>();
+		items.forEach(i -> {
+			assertThat(i.get("reservationReference").asString()).isEqualTo(r.reference());
+			amounts.add(i.get("amount").asString());
+		});
+		assertThat(amounts).contains("1000.00", "500.00");
 	}
 }

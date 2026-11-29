@@ -46,6 +46,19 @@ public class RateLimiter {
 		return limits != null && limits.containsKey(operation) ? limits.get(operation) : config.defaultLimit();
 	}
 
+	/** True when this window is already full. Does not count the current request. */
+	public boolean atLimit(String operation, String clientKey) {
+		if (!config.enabled()) {
+			return false;
+		}
+		var limit = limitFor(operation);
+		var now = clock.instant();
+		long windowMs = limit.window().toMillis();
+		var windowStart = Instant.ofEpochMilli(now.toEpochMilli() / windowMs * windowMs);
+		Integer count = tx.execute(s -> repository.requestCount(operation + "|" + clientKey, windowStart));
+		return count != null && count >= limit.maxRequests();
+	}
+
 	/** Counts one request of {@code clientKey} for {@code operation} against its configured limit. */
 	public RateLimitDecision check(String operation, String clientKey) {
 		if (!config.enabled()) {

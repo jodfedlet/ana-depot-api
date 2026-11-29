@@ -26,10 +26,11 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `GET /api/v1/store/pickup` | public | none | pickup availability and details |
 | `POST /api/v1/reservations` | public (token optional) | `reservation.submit` | create a reservation (**Idempotency-Key required**) |
 | `POST /api/v1/reservations/lookup` | public | `reservation.lookup` + `reservation.lookup.reference` | find a reservation by reference + phone |
-| `GET /api/v1/me` | any token | `account.read` | who am I (identity, `staff`, `mfaRequired`, `customerProfileId`) |
-| `POST /api/v1/me/staff-invitation` | any token | `staff.accept` (5 / 10 min) | redeem a one-time team invitation code |
-| `GET /api/v1/me/profile`, `PUT /api/v1/me/profile` | any token | `account.read` / `account.write` | own customer profile |
-| `GET /api/v1/me/reservations`, `GET /api/v1/me/reservations/{id}` | any token | `account.read` | own reservations only |
+| `GET /api/v1/me` | any valid token, including a suspended account | `account.read` | application context: identity, `accountStatus`, `profile`, `preferences`, `capabilities`, staff facts (see [auth.md](auth.md)) |
+| `PUT /api/v1/me/preferences` | active account | `account.write` | store preferred `currency` (`HTG`\|`USD`\|null) and `locale` (`fr`\|`ht`\|null); a status in the body is ignored |
+| `POST /api/v1/me/staff-invitation` | active account | `staff.accept` (5 / 10 min) | redeem a one-time team invitation code |
+| `GET /api/v1/me/profile`, `PUT /api/v1/me/profile` | active account | `account.read` / `account.write` | own customer profile |
+| `GET /api/v1/me/reservations`, `GET /api/v1/me/reservations/{id}` | active account | `account.read` | own reservations only |
 | `GET /api/v1/admin/settings/pickup`, `PUT /api/v1/admin/settings/pickup` | staff | `admin.write` (PUT) | pickup configuration |
 | `GET /api/v1/admin/notifications`, `GET .../summary`, `POST .../{id}/retry` | staff | `admin.write` (retry) | customer e-mail log, status counts and the retry of a message that gave up (see "Customer e-mail notifications") |
 | `/api/v1/admin/staff` (GET, PUT `/{userId}`), `/api/v1/admin/staff/invitations` (GET, POST, DELETE `/{id}`) | staff | `admin.write` (writes) | team members and one-time invitations (see "Team") |
@@ -47,7 +48,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `POST /api/v1/reservations/{reference}/payments/status` | public (same proof) | `payment.status` | real payment state from the database, never from the browser |
 | `POST /api/v1/webhooks/stripe` | Stripe signature | `webhook.receive` | verified Stripe events post money to the ledger |
 | `GET /api/v1/admin/payment-attempts` | staff | - | online payment attempts, `requiresAttention` filter |
-| `/api/v1/admin/customers` ... (3 endpoints) | staff | `admin.write` (PUT) | customers |
+| `/api/v1/admin/customers` ... (4 endpoints) | staff; account status is owner-only | `admin.write` (PUT) | customers, including suspend / reactivate |
 | `/api/v1/admin/reports/*` (6 endpoints) | staff | - | reports |
 
 Default limits (all configurable, `ana.rate-limit.limits.*`): `catalog.read` 300/min, `catalog.search` 60/min, `reservation.submit` 10 per 10 min, `reservation.lookup` 20 per 10 min per client,
@@ -66,9 +67,9 @@ is present, else the client IP (`X-Forwarded-For` is trusted only from `ana.rate
 |---|---|---|
 | 400 | malformed JSON / wrong type / bean validation (`errors[{field,code}]`) | `bad_request`, `validation_failed` |
 | 401 | no, invalid or expired token (body has no `correlationId`) | `unauthenticated` |
-| 403 | valid token, not staff | `forbidden` |
+| 403 | valid token, not allowed | `forbidden`, `account_suspended` (a suspended account on anything except `GET /me`), `mfa_required` |
 | 404 | not found (also: another customer's reservation, another staff member's upload, an inactive/draft product) | `not_found`, `reservation_not_found` |
-| 409 | state conflict | `insufficient_stock`, `idempotency_key_reuse`, `concurrent_update`, `invalid_status`, `data_conflict`, `duplicate_sku`, `duplicate_slug`, `inventory_exists`, `already_paid`, `already_reversed`, `payment_required`, `category_has_active_products`, `attribute_in_use`, `option_in_use`, `variant_axis_in_use`, `attribute_type_locked`, `attribute_required_violation`, `variant_in_use`, `product_in_use` |
+| 409 | state conflict | `insufficient_stock`, `idempotency_key_reuse`, `concurrent_update`, `invalid_status`, `data_conflict`, `duplicate_sku`, `duplicate_slug`, `inventory_exists`, `already_paid`, `already_reversed`, `payment_required`, `category_has_active_products`, `attribute_in_use`, `option_in_use`, `variant_axis_in_use`, `attribute_type_locked`, `attribute_required_violation`, `variant_in_use`, `product_in_use`, `customer_has_no_account`, `account_is_staff` |
 | 422 | business rule or field validation | `validation_failed`, `idempotency_key_required`, `idempotency_key_invalid`, `pickup_disabled`, `pickup_not_configured`, `product_unavailable`, `variant_required`, `variant_unavailable`, `below_minimum_order`, `unsupported_currency`, `currency_required`, `search_query_too_long`, `filter_invalid`, `invalid_page`, `page_out_of_range`, `upload_type_not_allowed`, `upload_too_large`, `upload_missing`, `upload_type_mismatch`, `upload_signature_mismatch`, `upload_not_pending`, `upload_expired`, `images_order_invalid`, plus the staff codes listed under "Staff admin API" |
 | 429 | rate limit; header `Retry-After` (seconds) | `rate_limited` |
 | 503 | object storage down or not configured | `storage_unavailable`, `storage_not_configured` |
@@ -304,10 +305,11 @@ Codes: 409 `already_paid` (that currency is settled), `already_reversed`; 422 `c
 **Open decisions kept as they were:** an over-payment is still accepted (the due amount floors at zero); there is no partial-payment policy; who may record payments is not restricted beyond staff membership. Audit: `PAYMENT_RECORDED|REVERSED|ADJUSTED`.
 
 ### Customers `/admin/customers`
-* `GET /admin/customers?page,size,kind REGISTERED|GUEST,q,from,to,sort NEWEST|NAME` -> page of `{ id, kind, firstName, lastName, dialCode, phone, email, hasAccount, createdAt, updatedAt, version, activity{ reservations, firstReservationAt, lastReservationAt }, summary: null }`.
+* `GET /admin/customers?page,size,kind REGISTERED|GUEST,q,from,to,sort NEWEST|NAME` -> page of `{ id, kind, firstName, lastName, dialCode, phone, email, hasAccount, createdAt, updatedAt, version, activity{ reservations, firstReservationAt, lastReservationAt }, summary: null, accountStatus }`. `accountStatus` is `ACTIVE` or `SUSPENDED` for a registered customer and `null` for a guest (a missing `user_accounts` row is `ACTIVE`).
 * `GET /admin/customers/{id}` -> the same with `summary{ reservationsByStatus{…}, collectedByCurrency{HTG,USD}, openDueByCurrency{HTG,USD} }` (per currency, never summed). A customer's reservations: `GET /admin/reservations?customerId=`.
 * `PUT /admin/customers/{id}` body `{ version, firstName, lastName, email? }` -> corrects a GUEST's name and e-mail. The phone (a guest's identity) and the account link are never edited; a registered customer's profile belongs to its owner (422 `customer_managed_by_owner`);
   reservations keep the contact they were made with. Guests and registered customers are separate records and are never merged. Audit `CUSTOMER_UPDATED` lists the changed field names only.
+* `PUT /admin/customers/{id}/account-status` body `{ "status": "ACTIVE"|"SUSPENDED" }` -> **owner only** (a manager or staff member gets 403). A guest is `409 customer_has_no_account`. An active staff member is `409 account_is_staff` (deactivate the membership first). Audited `CUSTOMER_ACCOUNT_SUSPENDED` / `CUSTOMER_ACCOUNT_REACTIVATED` with the status names only. The same token is refused on the next request (membership and status are read from our tables each time). The person cannot change their own status through `PUT /me/preferences`.
 
 ### Reports `/admin/reports`
 Query: `from`, `to` (`yyyy-MM-dd`, both inclusive; default: the last 30 days), `timezone` (IANA, default `America/Port-au-Prince`); at most 366 days (422 `period_too_long`, `date_range_invalid`). All read-only; every amount is per currency (`{ "HTG": "…", "USD": "…" }`).
@@ -332,7 +334,7 @@ Three fixed roles. A permission is a server-side authority (`PERM_<NAME>`); `Adm
 | PAYMENTS_CORRECT | yes | yes | no | `payment-adjustments`, `payments/{id}/reversal` |
 | INVENTORY_VIEW / INVENTORY_ADJUST | yes / yes | yes / yes | yes / no | `GET /admin/inventory/**` / every other inventory write |
 | CATALOG_MANAGE | yes | yes | no | products, categories, images, search index |
-| CUSTOMERS_VIEW / CUSTOMERS_EDIT | yes / yes | yes / yes | yes / no | `GET` / `PUT /admin/customers` |
+| CUSTOMERS_VIEW / CUSTOMERS_EDIT | yes / yes | yes / yes | yes / no | `GET` / `PUT /admin/customers/{id}` (contact). `PUT .../account-status` is owner-only, not this permission |
 | REPORTS_VIEW | yes | yes | no | `/admin/reports/**`, the global `/admin/payments` lists |
 | NOTIFICATIONS_VIEW / NOTIFICATIONS_RESEND | yes / yes | yes / yes | yes / no | `GET` / `POST .../retry` (assumption, see D14) |
 | SETTINGS_MANAGE, TEAM_MANAGE | yes | no | no | `/admin/settings/**`, `/admin/staff/**` |

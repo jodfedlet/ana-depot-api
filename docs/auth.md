@@ -3,13 +3,14 @@
 **Supabase Auth is the identity provider** (confirmed). The backend verifies Supabase access tokens; it never sees passwords, never creates sessions and never holds the
 Supabase service-role key. Supabase-specific code lives only in `infra.security` (`SupabaseJwtDecoders`); `core` knows nothing about Supabase — it receives an `Actor(kind, userId)`.
 
-## Four different things (do not conflate them)
+## Separate things (do not conflate them)
 | Concept | Where it lives | Meaning |
 |---|---|---|
 | **Supabase user identity** | Supabase `auth.users`; the token `sub` (UUID) | *Who* is calling. Proven by a signed token. |
 | **Ana Dépôt customer profile** | `customers` (`auth_user_id` links it to the identity) | Contact details and reservation history. Optional: guests have no identity and no account. |
+| **Account settings** | `user_accounts` (`auth_user_id` is the primary key, no foreign key to the identity provider) | Status (`ACTIVE` or `SUSPENDED`) and preferred currency/locale. A missing row means ACTIVE with no preferences. |
 | **Staff membership** | `staff_members(user_id, active, …)` | *Whether* this identity works for the store. Only this table makes someone staff. |
-| **Store permissions** | **not modelled** | Roles/permissions are an open business decision. Membership is all-or-nothing today; `permissions` in `/me` is an empty list. |
+| **Store permissions** | `staff_members.role` | `OWNER`, `MANAGER` or `STAFF`, read on every request. See "Roles". |
 
 Authentication ≠ authorization: a valid token says who you are, not what you may do. **Not every authenticated user is staff.**
 
@@ -19,14 +20,15 @@ Authentication ≠ authorization: a valid token says who you are, not what you m
 * `iss` must equal `ana.security.jwt-issuer` (`https://<project-ref>.supabase.co/auth/v1`); `aud` must contain `ana.security.jwt-audience` (default `authenticated`);
 * `exp`/`nbf` checked (default 60 s skew); `sub` must be a UUID;
 * any failure → **401** with a generic problem body (the reason is never disclosed). With **no issuer configured the decoder rejects every token** (fail closed); public catalog reads still work.
-Then `StaffAuthoritiesConverter` builds the authentication: everyone valid gets `AUTHENTICATED`; `STAFF` is added **only if an active `staff_members` row exists for `sub`**
+Then `StaffAuthoritiesConverter` builds the authentication. A row in `user_accounts` with status `SUSPENDED` gets **only** `ACCOUNT_SUSPENDED` (no `AUTHENTICATED`, no staff). Everyone else with a valid token gets `AUTHENTICATED`; `STAFF` is added **only if an active `staff_members` row exists for `sub`**
 (a primary-key lookup per request). `role`, `app_metadata`, `user_metadata`, `roles`, `is_admin`… in the token are **ignored** (user-editable metadata can never grant access — tested).
 
 ## Access rules (`SecurityConfig`, deny by default)
 | Path | Rule |
 |---|---|
 | `/actuator/health/**`, `GET /api/v1/products/**`, `GET /api/v1/categories/**` | public (browsing needs no account) |
-| `/api/v1/me` | authenticated |
+| `GET /api/v1/me` | authenticated, **including a suspended account** (so the interface can explain; the answer grants nothing) |
+| `/api/v1/me/**` (everything else) | `AUTHENTICATED` (a suspended token is **403** `account_suspended`) |
 | `/api/v1/admin/**`, `/actuator/metrics/**` | `STAFF` (403 for a customer, 401 without token) |
 | anything else | denied (401 anonymous / 403 authenticated) |
 Guest reservation submit/tracking will be added as **public** endpoints with their own rate limits (guest reservations stay possible); they are never gated on authentication.
@@ -36,9 +38,21 @@ Sessions: stateless, no cookies on the API, CSRF disabled for that reason.
 `Authorization: Bearer <access_token>`; from the verified token: `sub` (user id), `email` (informational). Recorded wherever a person acts: payments, ledger entries, stock
 movements, status history, audit events (`recorded_by`/`actor_user_id` = `sub`), plus the correlation id.
 
-## `GET /api/v1/me` (what the frontend uses to decide what to show)
-`200 { userId, email, emailVerified, staff, mfaRequired, permissions: [], customerProfileId }` / `401`. The frontend must treat this as **display guidance only**: every protected endpoint
-re-checks on the server. `emailVerified` is informational (Supabase only issues sessions to confirmed addresses when confirmation is enabled in the project); it never grants anything.
+## `GET /api/v1/me` (the application context)
+`200` with `userId`, `email`, `emailVerified`, `staff`, `mfaRequired`, `mfaRecovered`, `role`, `permissions`, `customerProfileId`, `accountStatus` (`ACTIVE` or `SUSPENDED`),
+`profile` (`displayName`, `firstName`, `lastName`, `avatarUrl`, `complete`), `preferences` (`currency` `HTG`|`USD`|null, `locale` `fr`|`ht`|null) and `capabilities`. `401` without a valid token.
+
+Identity (`userId`, `email`) comes from the verified token. Staff, role and permissions come from `staff_members`. Status and preferences come from `user_accounts` (no row = `ACTIVE`, both preferences null).
+`profile.complete` is true only when a customer record exists; the display name is then that record's name. Before a profile exists, `displayName` and `avatarUrl` may be taken from the token's `user_metadata` **for display only**.
+An avatar is returned only as `https` with no user-info and no port, and only when the host is in `ana.account.avatar-hosts` (default `lh3.googleusercontent.com`, `avatars.githubusercontent.com`, `cdn.discordapp.com`).
+
+`capabilities` is what the interface may offer, derived from the same facts the endpoints check: `RESERVE`, `OWN_RESERVATIONS`, `EDIT_PROFILE`, `EDIT_PREFERENCES` for an active account; `ADMINISTRATION` when staff; `COMPLETE_STAFF_MFA` when the second factor is still required; **empty when suspended** (and `staff` is false). Offering a capability is not permission.
+
+The frontend must treat this as **display guidance only**: every protected endpoint re-checks on the server. A failed or unreadable context must not be treated as access. `emailVerified` is informational; it never grants anything.
+
+`PUT /api/v1/me/preferences` body `{ "currency": "HTG"|"USD"|null, "locale": "fr"|"ht"|null }` stores those two fields and returns `{ currency, locale }`. Any other field in the body (including a status) is ignored. An unsupported value is `422` with a field error `unsupported`. A suspended account gets `403 account_suspended`.
+
+A suspended token is also refused on `POST /api/v1/reservations` (`403 account_suspended`). A request **with no token** is still a guest reservation. An owner sets the status with `PUT /api/v1/admin/customers/{id}/account-status` (see [api.md](api.md)).
 
 ## Store Owner Setup
 The owner-facing, step-by-step version (create the account, copy the account ID, provision, sign in, second factor, invite staff, troubleshooting) is [README, section 6](../../ana-depot-web/README.md#6-store-owner-setup) in `ana-depot-web`. This section is the operator's reference for what the API does.

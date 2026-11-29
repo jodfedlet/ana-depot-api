@@ -52,7 +52,7 @@ The frontend today (`ana-depot-web`): real Supabase Auth (cookie session, `GET /
 | Frontend | Backend | Status |
 |---|---|---|
 | Auth (register/sign-in/verify/reset) | Supabase Auth directly (browser ↔ Supabase); backend only verifies tokens | existing (`SupabaseJwtDecoders`) |
-| Who am I / admin gate (`lib/auth/*`, `GET /api/v1/me`) | `/me` {userId,email,emailVerified,staff,permissions,customerProfileId} | existing; `customerProfileId` now resolves to the user's own (non-guest) customer record (WP4) |
+| Application context (`lib/auth/app-context.ts`, `GET /api/v1/me`) | `/me` adds `accountStatus`, `profile`, `preferences`, `capabilities` to the identity and staff facts. Preferred currency/locale: `PUT /me/preferences`. Account status is owner-only (`PUT /admin/customers/{id}/account-status`) | **DONE**; display only — every protected call is checked again |
 | `/account/profile` (`account-views.tsx`, `account-store`) | `GET/PUT /me/profile` (names, dial code, phone, email) | **DONE** (WP4) — **NEW UC** |
 | `/account/reservations` | `GET /me/reservations`, `GET /me/reservations/{id}` (only the user's own) | **DONE** (WP4) |
 | Linking reservations to an account | a bearer token on `POST /reservations` links to the user's customer record; **guests are never auto-merged** into an account (even with the same phone) | **DONE** (WP4); verified claim process **POLICY/future** |

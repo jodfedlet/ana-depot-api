@@ -23,4 +23,14 @@ public final class Actors {
 		}
 		return new Actor(ActorKind.CUSTOMER, UUID.fromString(authentication.getName()));
 	}
+
+	/**
+	 * Refuses a request made with the token of a SUSPENDED account (403 {@code account_suspended}) on a public endpoint that would otherwise link the work to that account (a new
+	 * reservation). Without a token the same request is an ordinary guest request: guest shopping never depends on an account.
+	 */
+	public static void refuseSuspended(Authentication authentication) {
+		if (authentication != null && authentication.getAuthorities().stream().anyMatch(a -> StaffAuthoritiesConverter.ACCOUNT_SUSPENDED.equals(a.getAuthority()))) {
+			throw new AccountSuspendedException();
+		}
+	}
 }

@@ -53,6 +53,7 @@ class ReservationController {
 		if (idempotencyKey == null || idempotencyKey.isBlank()) {
 			throw new DomainRuleViolation("idempotency_key_required", "The Idempotency-Key header is required to create a reservation");
 		}
+		Actors.refuseSuspended(authentication);
 		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey).withTermsVersion(properties.legal().termsVersion());
 		return ResponseEntity.status(HttpStatus.CREATED).body(CustomerReservationView.of(reservations.submit(command)));
 	}

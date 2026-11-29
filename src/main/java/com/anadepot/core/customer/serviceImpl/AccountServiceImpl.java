@@ -1,7 +1,12 @@
 package com.anadepot.core.customer.serviceImpl;
 
 import com.anadepot.core.customer.model.Customer;
+import com.anadepot.core.customer.model.AccountSettings;
+import com.anadepot.core.customer.repository.AccountSettingsRepository;
 import com.anadepot.core.customer.repository.CustomerRepository;
+import com.anadepot.core.shared.FieldValidationException;
+import com.anadepot.core.shared.FieldValidationException.FieldIssue;
+import com.anadepot.core.shared.money.SupportedCurrency;
 import com.anadepot.core.customer.service.AccountService;
 import com.anadepot.core.reservation.model.Contact;
 import com.anadepot.core.reservation.model.Reservation;
@@ -19,12 +24,14 @@ public class AccountServiceImpl implements AccountService {
 
 	private final CustomerRepository customers;
 	private final ReservationRepository reservations;
+	private final AccountSettingsRepository settings;
 	private final TransactionBoundary tx;
 	private final Clock clock;
 
-	public AccountServiceImpl(CustomerRepository customers, ReservationRepository reservations, TransactionBoundary tx, Clock clock) {
+	public AccountServiceImpl(CustomerRepository customers, ReservationRepository reservations, AccountSettingsRepository settings, TransactionBoundary tx, Clock clock) {
 		this.customers = customers;
 		this.reservations = reservations;
+		this.settings = settings;
 		this.tx = tx;
 		this.clock = clock;
 	}
@@ -58,5 +65,31 @@ public class AccountServiceImpl implements AccountService {
 		return reservations.findById(reservationId)
 				.filter(r -> customer.isPresent() && customer.get().id().equals(r.customerId()))
 				.orElseThrow(() -> new NotFoundException("Reservation", reservationId));
+	}
+
+	@Override
+	public AccountSettings settings(UUID userId) {
+		return settings.find(userId).orElseGet(() -> AccountSettings.defaults(userId));
+	}
+
+	@Override
+	public AccountSettings savePreferences(UUID userId, String currency, String locale) {
+		var issues = new java.util.ArrayList<FieldIssue>();
+		SupportedCurrency chosen = null;
+		if (currency != null && !currency.isBlank()) {
+			chosen = java.util.Arrays.stream(SupportedCurrency.values()).filter(c -> c.name().equals(currency.strip())).findFirst().orElse(null);
+			if (chosen == null) {
+				issues.add(new FieldIssue("currency", "unsupported"));
+			}
+		}
+		var lang = locale == null || locale.isBlank() ? null : locale.strip();
+		if (lang != null && !AccountSettings.LOCALES.contains(lang)) {
+			issues.add(new FieldIssue("locale", "unsupported"));
+		}
+		if (!issues.isEmpty()) {
+			throw new FieldValidationException(issues);
+		}
+		var currencyChoice = chosen;
+		return tx.inTransaction(() -> settings.save(settings(userId).withPreferences(currencyChoice, lang)));
 	}
 }

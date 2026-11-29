@@ -23,4 +23,10 @@ public interface CustomerAdminService {
 	 * {@code expectedVersion} is the version the caller read. The audit entry records which fields changed, never their values.
 	 */
 	CustomerAdminView updateContact(UUID id, long expectedVersion, String firstName, String lastName, String email, Actor actor);
+
+	/**
+	 * Suspends or reactivates the sign-in account linked to a REGISTERED customer ({@code customer_has_no_account} for a guest record). An active team member cannot be suspended
+	 * here ({@code account_is_staff}: deactivate the membership first), so an owner cannot lock themselves or a colleague out through the customer screen. Audited, without personal data.
+	 */
+	CustomerAdminView setAccountStatus(UUID id, com.anadepot.core.customer.model.AccountStatus status, Actor actor);
 }

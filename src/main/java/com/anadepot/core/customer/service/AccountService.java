@@ -26,4 +26,13 @@ public interface AccountService {
 
 	/** One of the user's own reservations; another customer's reservation is reported as not found, exactly like a missing one. */
 	Reservation reservation(UUID userId, UUID reservationId);
+
+	/** The user's application account (status decided by the store, preferences chosen by the user); defaults when nothing was ever stored. */
+	com.anadepot.core.customer.model.AccountSettings settings(UUID userId);
+
+	/**
+	 * Replaces the user's preferences. {@code currency}: HTG | USD | null (no preference); {@code locale}: fr | ht | null. Anything else is a field error ({@code currency} /
+	 * {@code locale}: {@code unsupported}). The status is never changed here: a person cannot reactivate their own account.
+	 */
+	com.anadepot.core.customer.model.AccountSettings savePreferences(UUID userId, String currency, String locale);
 }

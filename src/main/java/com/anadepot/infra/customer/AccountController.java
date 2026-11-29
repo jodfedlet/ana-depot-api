@@ -35,6 +35,13 @@ class AccountController {
 		}
 	}
 
+	/** {@code currency}: HTG | USD | null; {@code locale}: fr | ht | null. The status is not part of this body: a person cannot change their own account status. */
+	record PreferencesRequest(String currency, String locale) {
+	}
+
+	record PreferencesResponse(String currency, String locale) {
+	}
+
 	private final AccountService accounts;
 	private final com.anadepot.infra.reservation.CustomerViews views;
 
@@ -51,6 +58,12 @@ class AccountController {
 	@PutMapping("/profile")
 	ProfileResponse saveProfile(@AuthenticationPrincipal Jwt jwt, @RequestBody ReservationRequests.ProfileRequest body) {
 		return response(accounts.saveProfile(userId(jwt), ReservationRequests.toContact(body)));
+	}
+
+	@PutMapping("/preferences")
+	PreferencesResponse savePreferences(@AuthenticationPrincipal Jwt jwt, @RequestBody PreferencesRequest body) {
+		var saved = accounts.savePreferences(userId(jwt), body == null ? null : body.currency(), body == null ? null : body.locale());
+		return new PreferencesResponse(saved.preferredCurrency() == null ? null : saved.preferredCurrency().name(), saved.preferredLocale());
 	}
 
 	@GetMapping("/reservations")

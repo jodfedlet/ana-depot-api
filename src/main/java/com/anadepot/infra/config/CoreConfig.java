@@ -79,8 +79,9 @@ class CoreConfig {
 	}
 
 	@Bean
-	com.anadepot.core.customer.service.CustomerAdminService customerAdminService(CustomerRepository customers, ReservationRepository reservations, AuditRecorder audit, TransactionBoundary tx) {
-		return new com.anadepot.core.customer.serviceImpl.CustomerAdminServiceImpl(customers, reservations, audit, tx);
+	com.anadepot.core.customer.service.CustomerAdminService customerAdminService(CustomerRepository customers, ReservationRepository reservations,
+			com.anadepot.core.customer.repository.AccountSettingsRepository accounts, com.anadepot.core.staff.repository.StaffRepository staff, AuditRecorder audit, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.customer.serviceImpl.CustomerAdminServiceImpl(customers, reservations, accounts, staff, audit, tx, clock);
 	}
 
 	@Bean
@@ -113,8 +114,9 @@ class CoreConfig {
 	}
 
 	@Bean
-	com.anadepot.core.customer.service.AccountService accountService(CustomerRepository customers, ReservationRepository reservations, TransactionBoundary tx, Clock clock) {
-		return new com.anadepot.core.customer.serviceImpl.AccountServiceImpl(customers, reservations, tx, clock);
+	com.anadepot.core.customer.service.AccountService accountService(CustomerRepository customers, ReservationRepository reservations,
+			com.anadepot.core.customer.repository.AccountSettingsRepository settings, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.customer.serviceImpl.AccountServiceImpl(customers, reservations, settings, tx, clock);
 	}
 
 	@Bean

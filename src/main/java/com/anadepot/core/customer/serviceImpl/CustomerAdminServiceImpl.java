@@ -4,7 +4,13 @@ import com.anadepot.core.customer.model.Customer;
 import com.anadepot.core.customer.model.CustomerActivity;
 import com.anadepot.core.customer.model.CustomerAdminView;
 import com.anadepot.core.customer.model.CustomerQuery;
+import com.anadepot.core.customer.model.AccountSettings;
+import com.anadepot.core.customer.model.AccountStatus;
+import com.anadepot.core.customer.repository.AccountSettingsRepository;
 import com.anadepot.core.customer.repository.CustomerRepository;
+import com.anadepot.core.staff.model.StaffMember;
+import com.anadepot.core.staff.repository.StaffRepository;
+import java.time.Clock;
 import com.anadepot.core.customer.service.CustomerAdminService;
 import com.anadepot.core.reservation.repository.ReservationRepository;
 import com.anadepot.core.shared.Actor;
@@ -29,12 +35,19 @@ public class CustomerAdminServiceImpl implements CustomerAdminService {
 
 	private final CustomerRepository customers;
 	private final ReservationRepository reservations;
+	private final AccountSettingsRepository accounts;
+	private final StaffRepository staff;
 	private final AuditRecorder audit;
 	private final TransactionBoundary tx;
+	private final Clock clock;
 
-	public CustomerAdminServiceImpl(CustomerRepository customers, ReservationRepository reservations, AuditRecorder audit, TransactionBoundary tx) {
+	public CustomerAdminServiceImpl(CustomerRepository customers, ReservationRepository reservations, AccountSettingsRepository accounts, StaffRepository staff, AuditRecorder audit,
+			TransactionBoundary tx, Clock clock) {
 		this.customers = customers;
 		this.reservations = reservations;
+		this.accounts = accounts;
+		this.staff = staff;
+		this.clock = clock;
 		this.audit = audit;
 		this.tx = tx;
 	}
@@ -44,7 +57,8 @@ public class CustomerAdminServiceImpl implements CustomerAdminService {
 		return tx.inTransaction(() -> {
 			var result = customers.findPage(query, page);
 			var activity = reservations.activityOf(result.items().stream().map(Customer::id).toList());
-			return new PageResult<>(result.items().stream().map(c -> view(c, activity.getOrDefault(c.id(), CustomerActivity.none()), false)).toList(), result.page(), result.size(), result.totalItems());
+			var statuses = accounts.statuses(result.items().stream().map(Customer::authUserId).filter(java.util.Objects::nonNull).toList());
+			return new PageResult<>(result.items().stream().map(c -> view(c, activity.getOrDefault(c.id(), CustomerActivity.none()), false, statuses)).toList(), result.page(), result.size(), result.totalItems());
 		});
 	}
 
@@ -109,7 +123,35 @@ public class CustomerAdminServiceImpl implements CustomerAdminService {
 	}
 
 	private CustomerAdminView view(Customer c, CustomerActivity activity, boolean withSummary) {
+		return view(c, activity, withSummary, c.registered() ? Map.of(c.authUserId(), accounts.status(c.authUserId())) : Map.of());
+	}
+
+	private CustomerAdminView view(Customer c, CustomerActivity activity, boolean withSummary, Map<UUID, AccountStatus> statuses) {
 		var meta = customers.meta(c.id()).orElseThrow();
-		return new CustomerAdminView(c, meta.version(), meta.updatedAt(), activity, withSummary ? reservations.summaryOf(c.id()) : null);
+		var status = c.registered() ? statuses.getOrDefault(c.authUserId(), AccountStatus.ACTIVE) : null;
+		return new CustomerAdminView(c, meta.version(), meta.updatedAt(), activity, withSummary ? reservations.summaryOf(c.id()) : null, status);
+	}
+
+	@Override
+	public CustomerAdminView setAccountStatus(UUID id, AccountStatus status, Actor actor) {
+		if (status == null) {
+			throw new FieldValidationException(List.of(new FieldIssue("status", "required")));
+		}
+		return tx.inTransaction(() -> {
+			var customer = find(id);
+			if (!customer.registered()) {
+				throw new DomainRuleViolation("customer_has_no_account", "A guest customer has no sign-in account");
+			}
+			if (status == AccountStatus.SUSPENDED && staff.findMember(customer.authUserId()).filter(StaffMember::active).isPresent()) {
+				throw new DomainRuleViolation("account_is_staff", "This account belongs to an active team member: deactivate the membership first");
+			}
+			var before = accounts.find(customer.authUserId()).orElseGet(() -> AccountSettings.defaults(customer.authUserId()));
+			if (before.status() != status) {
+				accounts.save(before.withStatus(status, actor.userId(), clock.instant()));
+				audit.record(AuditEvent.of(status == AccountStatus.SUSPENDED ? "CUSTOMER_ACCOUNT_SUSPENDED" : "CUSTOMER_ACCOUNT_REACTIVATED", "customer", id, actor,
+						Map.of("status", before.status().name()), Map.of("status", status.name()), null));
+			}
+			return view(find(id), reservations.activityOf(List.of(id)).getOrDefault(id, CustomerActivity.none()), true);
+		});
 	}
 }

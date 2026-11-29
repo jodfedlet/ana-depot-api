@@ -37,6 +37,8 @@ final class AdminAccessRules {
 
 		a.requestMatchers(HttpMethod.GET, A + "/customers", A + "/customers/**").hasAuthority(perm(Permission.CUSTOMERS_VIEW));
 		a.requestMatchers(HttpMethod.PUT, A + "/customers/*").hasAuthority(perm(Permission.CUSTOMERS_EDIT));
+		// suspending or reactivating a customer's sign-in account (locks a person out): owner only, stated here instead of left to the default
+		a.requestMatchers(HttpMethod.PUT, A + "/customers/*/account-status").hasAuthority(StaffAuthoritiesConverter.ROLE_PREFIX + "OWNER");
 
 		a.requestMatchers(HttpMethod.GET, A + "/reports/**").hasAuthority(perm(Permission.REPORTS_VIEW));
 

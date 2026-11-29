@@ -47,6 +47,8 @@ class SecurityConfig {
 						// online payment: same ownership proof as lookup (reference + phone, or the owning customer's token); the webhook authenticates by Stripe's signature
 						.requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/payments/checkout-session", "/api/v1/reservations/*/payments/status").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe").permitAll()
+						// the application context answers every VALID token, a suspended account included (it says so); everything else under /me needs an active account
+						.requestMatchers(HttpMethod.GET, "/api/v1/me").authenticated()
 						.requestMatchers("/api/v1/me/**").hasAuthority(StaffAuthoritiesConverter.AUTHENTICATED);
 					AdminAccessRules.apply(a);   // /api/v1/admin/**: one permission per endpoint (D14), unlisted = owner only
 					a.anyRequest().denyAll();

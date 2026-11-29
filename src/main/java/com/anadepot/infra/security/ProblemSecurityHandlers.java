@@ -24,7 +24,10 @@ public class ProblemSecurityHandlers implements AuthenticationEntryPoint, Access
 	public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex) throws IOException {
 		var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
 		boolean mfa = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(StaffAuthoritiesConverter.MFA_REQUIRED));
-		if (mfa) {
+		boolean suspended = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(StaffAuthoritiesConverter.ACCOUNT_SUSPENDED));
+		if (suspended) {
+			write(response, 403, "Forbidden", "account_suspended", "This account is suspended. Contact the store.");
+		} else if (mfa) {
 			write(response, 403, "Forbidden", "mfa_required", "A second verification step is required before using the administration.");
 		} else {
 			write(response, 403, "Forbidden", "forbidden", "You are not allowed to perform this operation.");

@@ -42,6 +42,9 @@ class AdminCustomerController {
 		}
 	}
 
+	record AccountStatusRequest(String status) {
+	}
+
 	record Activity(long reservations, Instant firstReservationAt, Instant lastReservationAt) {
 	}
 
@@ -49,7 +52,7 @@ class AdminCustomerController {
 	}
 
 	record Customer(UUID id, String kind, String firstName, String lastName, String dialCode, String phone, String email, boolean hasAccount, Instant createdAt, Instant updatedAt, long version,
-			Activity activity, Summary summary) {
+			Activity activity, Summary summary, String accountStatus) {
 
 		/** Personal data: never printed (a stray log statement or DEBUG logging must not leak it). */
 		@Override
@@ -84,6 +87,13 @@ class AdminCustomerController {
 		return view(customers.updateContact(id, body.version(), body.firstName(), body.lastName(), body.email(), Actors.staff(authentication)));
 	}
 
+	/** Owner only ({@code AdminAccessRules}). Body {@code {"status":"ACTIVE"|"SUSPENDED"}}. */
+	@PutMapping("/{id}/account-status")
+	Customer setAccountStatus(@PathVariable UUID id, @RequestBody AccountStatusRequest body, Authentication authentication) {
+		var status = body == null ? null : QueryParams.enumOf(com.anadepot.core.customer.model.AccountStatus.class, body.status(), "status");
+		return view(customers.setAccountStatus(id, status, Actors.staff(authentication)));
+	}
+
 	private static Customer view(CustomerAdminView v) {
 		var c = v.customer();
 		var activity = new Activity(v.activity().reservations(), v.activity().firstReservationAt(), v.activity().lastReservationAt());
@@ -94,7 +104,7 @@ class AdminCustomerController {
 			summary = new Summary(byStatus, money(v.summary().collected()), money(v.summary().openDue()));
 		}
 		return new Customer(c.id(), c.registered() ? "REGISTERED" : "GUEST", c.firstName(), c.lastName(), c.dialCode(), c.phone(), c.email(), c.registered(), c.createdAt(), v.updatedAt(), v.version(), activity,
-				summary);
+				summary, v.accountStatus() == null ? null : v.accountStatus().name());
 	}
 
 	private static Map<String, String> money(Map<com.anadepot.core.shared.money.SupportedCurrency, Money> amounts) {

@@ -1,5 +1,7 @@
 package com.anadepot.infra.security;
 
+import com.anadepot.core.customer.model.AccountStatus;
+import com.anadepot.core.customer.repository.AccountSettingsRepository;
 import com.anadepot.core.staff.model.Permission;
 import com.anadepot.core.staff.service.StaffRecoveryService;
 import java.util.ArrayList;
@@ -13,7 +15,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Turns a VERIFIED token into the application's authentication: identity comes from the token ({@code sub}), what the
- * person may do comes from OUR database. Everyone with a valid token gets {@code AUTHENTICATED}; an active staff member also gets {@code STAFF}, {@code STAFF_ROLE_<role>} and one {@code PERM_<permission>} per
+ * person may do comes from OUR database. A suspended account ({@code user_accounts}) gets {@link #ACCOUNT_SUSPENDED} and nothing else. Everyone with a valid token gets {@code AUTHENTICATED}; an active staff member also gets {@code STAFF}, {@code STAFF_ROLE_<role>} and one {@code PERM_<permission>} per
  * permission of their role (D14). Claims such as {@code role}, {@code app_metadata} or {@code user_metadata} are ignored.
  *
  * With {@code ana.staff.require-mfa} an active staff member whose session has not completed a second factor ({@code aal} is not {@code aal2}; the claim is part of the signed token, not
@@ -29,6 +31,11 @@ public class StaffAuthoritiesConverter implements Converter<Jwt, AbstractAuthent
 	/** The session passed the second-factor requirement through a recovery code, not through an authenticator. */
 	public static final String MFA_RECOVERED = "MFA_RECOVERED";
 	public static final String ROLE_PREFIX = "STAFF_ROLE_";
+	/**
+	 * The store suspended this account ({@code user_accounts.status}). It REPLACES every other authority: no {@code AUTHENTICATED}, no staff role, so every account and admin
+	 * endpoint refuses it by default; only {@code GET /api/v1/me} answers (with the status, so the interface can say why).
+	 */
+	public static final String ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED";
 
 	/** The authority that carries one {@link Permission}; the HTTP rules ({@code AdminAccessRules}) require exactly these. */
 	public static String permission(Permission p) {
@@ -38,9 +45,11 @@ public class StaffAuthoritiesConverter implements Converter<Jwt, AbstractAuthent
 	private final StaffDirectory staff;
 	private final StaffProperties properties;
 	private final StaffRecoveryService recovery;
+	private final AccountSettingsRepository accounts;
 
-	StaffAuthoritiesConverter(StaffDirectory staff, StaffProperties properties, StaffRecoveryService recovery) {
+	StaffAuthoritiesConverter(StaffDirectory staff, StaffProperties properties, StaffRecoveryService recovery, AccountSettingsRepository accounts) {
 		this.staff = staff;
+		this.accounts = accounts;
 		this.properties = properties;
 		this.recovery = recovery;
 	}
@@ -48,6 +57,10 @@ public class StaffAuthoritiesConverter implements Converter<Jwt, AbstractAuthent
 	@Override
 	public AbstractAuthenticationToken convert(Jwt jwt) {
 		var authorities = new ArrayList<SimpleGrantedAuthority>();
+		if (accounts.status(UUID.fromString(jwt.getSubject())) == AccountStatus.SUSPENDED) {
+			authorities.add(new SimpleGrantedAuthority(ACCOUNT_SUSPENDED));
+			return new JwtAuthenticationToken(jwt, authorities, jwt.getSubject());
+		}
 		authorities.add(new SimpleGrantedAuthority(AUTHENTICATED));
 		staff.activeRole(UUID.fromString(jwt.getSubject())).ifPresent(role -> {
 			if (properties.requireMfa() && !"aal2".equals(jwt.getClaimAsString("aal"))) {

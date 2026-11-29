@@ -43,6 +43,7 @@ class AdminAccessMatrixIntegrationTest extends ApiTestSupport {
 			rule("[A-Z]+ /api/v1/admin/inventory(/.*)?", MANAGER_UP),
 			rule("[A-Z]+ /api/v1/admin/(products|categories|catalog)(/.*)?", MANAGER_UP),
 			rule("GET /api/v1/admin/customers(/.*)?", ALL),
+			rule("PUT /api/v1/admin/customers/[^/]+/account-status", OWNER_ONLY),   // suspending a sign-in account locks a person out: owner only
 			rule("PUT /api/v1/admin/customers/[^/]+", MANAGER_UP),
 			rule("GET /api/v1/admin/reports(/.*)?", MANAGER_UP),
 			rule("GET /api/v1/admin/notifications(/.*)?", ALL),

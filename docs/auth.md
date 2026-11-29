@@ -40,7 +40,18 @@ movements, status history, audit events (`recorded_by`/`actor_user_id` = `sub`),
 `200 { userId, email, emailVerified, staff, mfaRequired, permissions: [], customerProfileId }` / `401`. The frontend must treat this as **display guidance only**: every protected endpoint
 re-checks on the server. `emailVerified` is informational (Supabase only issues sessions to confirmed addresses when confirmation is enabled in the project); it never grants anything.
 
-## Provisioning the first administrator (no hardcoded credentials, no public staff sign-up)
+## Store Owner Setup
+The owner-facing, step-by-step version (create the account, copy the account ID, provision, sign in, second factor, invite staff, troubleshooting) is [README, section 6](../../ana-depot-web/README.md#6-store-owner-setup) in `ana-depot-web`. This section is the operator's reference for what the API does.
+
+* **What provisions the first administrator.** `StaffBootstrap` (an `ApplicationRunner`). At start-up, if `ANA_BOOTSTRAP_ADMIN_SUBJECT` holds a UUID **and `staff_members` has no row at all** (active or not), it inserts that user as an **active OWNER** (`granted_by` null, note `bootstrap administrator`) and writes the audit event `STAFF_BOOTSTRAPPED` (actor SYSTEM). Nothing else grants staff: not registration, not a token claim, not user metadata.
+* **It switches itself off.** As soon as one `staff_members` row exists the value is ignored, whoever it names and whether or not that member is still active; the log says `ANA_BOOTSTRAP_ADMIN_SUBJECT is set but IGNORED…` on each start while the variable remains. There is no endpoint, page or console to call it (an unauthenticated bootstrap endpoint would be a privilege-escalation path). Tested: `StaffBootstrapTest` (rules and log messages) and `StaffBootstrapIntegrationTest` (real PostgreSQL and the real security chain: customer gets 403, bootstrapped owner gets `/me` `staff:true` + `OWNER` + 200 on `/admin`, a second start naming someone else grants nothing, even after the owner is deactivated).
+* **Log lines to look for** (`docker logs` / `az containerapp logs show`): `Initial store administrator provisioned from configuration (user id …)` (done); `…is set but IGNORED: the store already has team members` (nothing to do); `…is not a user id` (the value must be the **User UID** UUID, not an e-mail); `The store has NO administrator yet and ANA_BOOTSTRAP_ADMIN_SUBJECT is not set` (nobody can open the administration until it is provisioned).
+* **The ID must be a real user's.** The API does not look the value up in Supabase (identity stays outside `core`; ADR 0016). A valid but wrong UUID therefore *uses up* the one-time bootstrap. Recovery, only while no real colleague depends on the administration: `delete from <schema>.staff_members where user_id = '<wrong id>';` (find `<schema>` with `select table_schema from information_schema.tables where table_name = 'staff_members';`), then provision again.
+* **Fallback without redeploying the API** (the operator can reach the database): `insert into <schema>.staff_members (user_id, active, granted_at, note) values ('<user id>', true, now(), 'first administrator (manual)');` (`role` defaults to `OWNER`; checked against the schema, rolled back). Unlike the variable it writes **no audit event**.
+* **Production profile** requires a second factor for staff (`ANA_STAFF_REQUIRE_MFA` defaults to true): the first administrator enrols TOTP at first sign-in, so the hosted Supabase project needs TOTP enabled first (see below).
+* **Showing the user their id.** `/admin` for a signed-in non-member shows that person's own `userId` (from `GET /me`) so the owner does not need the dashboard to find it. It exposes no one else's data.
+
+### Provisioning the first administrator (no hardcoded credentials, no public staff sign-up)
 1. The future administrator registers normally through the storefront (customer sign-up) and confirms their e-mail. This creates **no** privileges.
 2. Read their **user id** (UUID) in the Supabase dashboard (Authentication → Users).
 3. Deploy once with `ANA_BOOTSTRAP_ADMIN_SUBJECT=<that UUID>`. On startup `StaffBootstrap` inserts the row **only if `staff_members` is empty**, and writes an audit event.
@@ -77,7 +88,7 @@ deny-list keyed by `jti`/session id — not built.
 | `SUPABASE_JWT_ISSUER` | backend | `https://<project-ref>.supabase.co/auth/v1` (wins over `SUPABASE_URL`) |
 | `SUPABASE_JWKS_URL` | backend, optional | where the signing keys are fetched from; default `<issuer>/.well-known/jwks.json`. The `iss` claim is still checked against the issuer, whatever the key URL (tested) |
 | `SUPABASE_JWT_AUDIENCE` | backend | default `authenticated` |
-| `ANA_BOOTSTRAP_ADMIN_SUBJECT` | backend, one-time | user id of the first admin |
+| `ANA_BOOTSTRAP_ADMIN_SUBJECT` | backend, one-time | user id of the first admin (a UUID: Supabase dashboard > Authentication > Users > User UID). Ignored once any `staff_members` row exists; see "Store Owner Setup" |
 | `ANA_STAFF_REQUIRE_MFA` | backend | `true` = staff need a session with a verified second factor (default `false`; D15) |
 | `ANA_STAFF_INVITATION_DAYS` | backend | validity of a team invitation code (default 7) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | frontend (public) | the anon key is public by design |

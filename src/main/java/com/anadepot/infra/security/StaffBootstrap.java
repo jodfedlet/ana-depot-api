@@ -39,20 +39,29 @@ class StaffBootstrap implements ApplicationRunner {
 	@Override
 	public void run(ApplicationArguments args) {
 		var subject = properties.security().bootstrapAdminSubject();
-		if (subject == null || subject.isBlank() || staff.hasAnyStaff()) {
+		var configured = subject != null && !subject.isBlank();
+		if (staff.hasAnyStaff()) {
+			// Bootstrap is switched off by the first team member's existence, not by anybody remembering to remove the variable.
+			if (configured) {
+				log.info("ANA_BOOTSTRAP_ADMIN_SUBJECT is set but IGNORED: the store already has team members, so nobody is provisioned from configuration any more. The variable can be removed.");
+			}
+			return;
+		}
+		if (!configured) {
+			log.warn("The store has NO administrator yet and ANA_BOOTSTRAP_ADMIN_SUBJECT is not set: the administration cannot be opened by anyone. Provision the first administrator (docs/auth.md, \"Store Owner Setup\").");
 			return;
 		}
 		UUID userId;
 		try {
 			userId = UUID.fromString(subject.strip());
 		} catch (IllegalArgumentException e) {
-			log.error("ana.security.bootstrap-admin-subject is not a UUID; no administrator was provisioned");
+			log.error("ANA_BOOTSTRAP_ADMIN_SUBJECT is not a user id (a UUID such as 3f1c2a52-8d2e-4a43-9f0e-5b2f6c1d7a10: Supabase dashboard > Authentication > Users > User UID); no administrator was provisioned");
 			return;
 		}
 		tx.inTransaction(() -> {
 			staff.grant(userId, null, "bootstrap administrator");
 			audit.record(AuditEvent.of("STAFF_BOOTSTRAPPED", "staff_member", userId, Actor.system(), Map.of(), Map.of("active", true), "initial administrator provisioning"));
 		});
-		log.info("Initial store administrator provisioned from configuration (user id {})", userId);
+		log.info("Initial store administrator provisioned from configuration (user id {}). From now on this setting is ignored; it can be removed.", userId);
 	}
 }

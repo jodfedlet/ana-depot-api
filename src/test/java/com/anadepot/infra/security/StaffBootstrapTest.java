@@ -8,6 +8,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.anadepot.core.shared.AuditEvent;
 import com.anadepot.core.shared.AuditRecorder;
 import com.anadepot.core.shared.TransactionBoundary;
@@ -61,5 +65,36 @@ class StaffBootstrapTest {
 
 		verify(directory, never()).grant(any(), any(), any());
 		verify(audit, never()).record(any());
+	}
+
+	/** The operator is told what happened at start-up: provisioned, ignored because staff exist, or still nobody (nothing here is a secret: the user id is not one). */
+	@Test
+	void tellsTheOperatorWhatItDid() {
+		var appender = new ListAppender<ILoggingEvent>();
+		appender.start();
+		var logger = (Logger) org.slf4j.LoggerFactory.getLogger(StaffBootstrap.class);
+		logger.addAppender(appender);
+		try {
+			when(directory.hasAnyStaff()).thenReturn(false);
+			bootstrap(null).run(new DefaultApplicationArguments());
+			bootstrap("admin@example.com").run(new DefaultApplicationArguments());
+			bootstrap(UUID.randomUUID().toString()).run(new DefaultApplicationArguments());
+			when(directory.hasAnyStaff()).thenReturn(true);
+			bootstrap(UUID.randomUUID().toString()).run(new DefaultApplicationArguments());
+			bootstrap(null).run(new DefaultApplicationArguments());   // staff exist and nothing configured: silence is correct
+
+			var events = appender.list;
+			assertThat(events).hasSize(4);
+			assertThat(events.get(0).getLevel()).isEqualTo(Level.WARN);
+			assertThat(events.get(0).getFormattedMessage()).contains("NO administrator").contains("Store Owner Setup");
+			assertThat(events.get(1).getLevel()).isEqualTo(Level.ERROR);
+			assertThat(events.get(1).getFormattedMessage()).contains("not a user id").contains("User UID").doesNotContain("admin@example.com");
+			assertThat(events.get(2).getLevel()).isEqualTo(Level.INFO);
+			assertThat(events.get(2).getFormattedMessage()).contains("provisioned").contains("ignored");
+			assertThat(events.get(3).getLevel()).isEqualTo(Level.INFO);
+			assertThat(events.get(3).getFormattedMessage()).contains("IGNORED").contains("can be removed");
+		} finally {
+			logger.detachAppender(appender);
+		}
 	}
 }

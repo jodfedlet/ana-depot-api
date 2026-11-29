@@ -15,7 +15,7 @@
 	<description>Ana Dépôt backend: catalog, inventory, reservations and payments (modular monolith).</description>
 	<properties>
 		<java.version>25</java.version>
-		<awssdk.version>2.44.12</awssdk.version>
+		<awssdk.version>2.59.10</awssdk.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>

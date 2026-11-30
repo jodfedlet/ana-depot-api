@@ -400,6 +400,8 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		assertThat(lastMailOf(fr).html()).contains("Votre commande est en préparation", "prête à retirer").doesNotContain("réservation");
 		assertThat(lastMailOf(ht).subject()).isEqualTo("Kòmand " + ht.reference() + " ap prepare");
 		assertThat(lastMailOf(ht).html()).contains("Kòmand ou a ap prepare").doesNotContain("Votre");
+		// "confirmed" is still true once the order is being prepared: staff moving quickly must not make the customer miss it (regression: the message was dropped as state_changed)
+		assertThat(mailsOf(fr).stream().map(OutgoingMail::subject)).anyMatch(s -> s.contains("confirmée"));
 		// moved on before the message left: the statement would no longer be true, so it is not sent
 		var quick = submitFor("quick@example.com", "fr", "Paul", line(mattress, 1, SupportedCurrency.HTG));
 		reservations.accept(quick.id(), staff, null);

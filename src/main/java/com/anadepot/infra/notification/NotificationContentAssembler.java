@@ -66,7 +66,7 @@ class NotificationContentAssembler {
 		var sentence = expectedStatus(n.type());
 		if (sentence != null && r.status() != sentence) {
 			// the message announces a state the reservation is no longer in (for example "ready" after it was already collected): never send a statement that is not true any more
-			if (!(n.type() == NotificationType.RESERVATION_CONFIRMED && (r.status() == ReservationStatus.READY_FOR_PICKUP || r.status() == ReservationStatus.COLLECTED))) {
+			if (!(n.type() == NotificationType.RESERVATION_CONFIRMED && (r.status() == ReservationStatus.PREPARING || r.status() == ReservationStatus.READY_FOR_PICKUP || r.status() == ReservationStatus.COLLECTED))) {
 				throw new MailFailure("state_changed", true, null);
 			}
 		}

@@ -283,7 +283,8 @@ Movement: `{ id, inventoryItemId, type INITIAL\|ADD\|REDUCE\|RECOUNT\|SALE, delt
 | `GET /admin/reservations/{id}` | | detail |
 | `POST /admin/reservations/{id}/accept` | | detail |
 | `POST /admin/reservations/{id}/reject` | `{ reason PRODUCT_UNAVAILABLE\|INCORRECT_PRODUCT_INFO\|QUANTITY_UNAVAILABLE\|CANNOT_FULFILL\|OTHER, note? }` (OTHER needs a note) | detail, stock released |
-| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (no hold period is configured: null by default) | detail |
+| `POST /admin/reservations/{id}/start-preparing` | | detail; CONFIRMED -> PREPARING (an optional step: a confirmed order may also go straight to ready). Stock stays held; a MonCash / NatCash payment is unaffected |
+| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (no hold period is configured: null by default) | detail; from CONFIRMED or PREPARING |
 | `POST /admin/reservations/{id}/collect` | | detail; needs every currency paid (409 `payment_required`); deducts stock |
 | `POST /admin/reservations/{id}/cancel` | `{ reason }` | detail, stock released |
 | `POST /admin/reservations/{id}/notes` | `{ visibility INTERNAL\|CUSTOMER_VISIBLE, body (<= 2000) }` | **201** detail |

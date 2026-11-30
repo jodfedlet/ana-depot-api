@@ -164,6 +164,7 @@ class NotificationContentAssembler {
 			case RESERVATION_SUBMITTED -> null;           // always true once the reservation exists, whatever happened since
 			case RESERVATION_CONFIRMED -> ReservationStatus.CONFIRMED;
 			case RESERVATION_REJECTED -> ReservationStatus.REJECTED;
+			case RESERVATION_PREPARING -> ReservationStatus.PREPARING;
 			case RESERVATION_READY_FOR_PICKUP -> ReservationStatus.READY_FOR_PICKUP;
 			case RESERVATION_COLLECTED -> ReservationStatus.COLLECTED;
 			case RESERVATION_CANCELLED -> ReservationStatus.CANCELLED;

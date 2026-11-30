@@ -8,6 +8,8 @@ public enum NotificationType {
 	RESERVATION_SUBMITTED("reservation-submitted"),
 	RESERVATION_CONFIRMED("reservation-confirmed"),
 	RESERVATION_REJECTED("reservation-rejected"),
+	/** Staff started preparing the order (optional step between confirmed and ready). */
+	RESERVATION_PREPARING("reservation-preparing"),
 	RESERVATION_READY_FOR_PICKUP("reservation-ready"),
 	RESERVATION_COLLECTED("reservation-collected"),
 	RESERVATION_CANCELLED("reservation-cancelled"),

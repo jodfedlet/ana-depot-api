@@ -18,22 +18,22 @@ class StorePoliciesController {
 	private final AnaProperties properties;
 	private final StripeProperties stripe;
 	private final ReservationPolicyProperties reservations;
+	private final com.anadepot.core.settings.service.OrderTermsService terms;
 
-	StorePoliciesController(AnaProperties properties, StripeProperties stripe, ReservationPolicyProperties reservations) {
+	StorePoliciesController(AnaProperties properties, StripeProperties stripe, ReservationPolicyProperties reservations, com.anadepot.core.settings.service.OrderTermsService terms) {
+		this.terms = terms;
 		this.properties = properties;
 		this.stripe = stripe;
 		this.reservations = reservations;
 	}
 
-	record PoliciesResponse(String termsVersion, boolean payAtPickup, boolean onlineCardEnabled, int pendingReviewHours, int guestMaxUnits) {
+	record PoliciesResponse(String termsVersion, String termsUrl, boolean termsRequired, boolean payAtPickup, boolean onlineCardEnabled, int pendingReviewHours, int guestMaxUnits) {
 	}
 
 	@GetMapping
 	PoliciesResponse get() {
-		var version = properties.legal() == null ? null : properties.legal().termsVersion();
-		if (version != null && version.isBlank()) {
-			version = null;
-		}
-		return new PoliciesResponse(version, true, stripe.enabled(), (int) reservations.pendingReviewTtl().toHours(), reservations.guestMaxUnits());
+		var published = terms.current();
+		// termsRequired: the SERVER will refuse an order that does not accept these terms. No terms published = nothing to accept and nothing blocks ordering.
+		return new PoliciesResponse(published.version(), published.url(), published.published(), true, stripe.enabled(), (int) reservations.pendingReviewTtl().toHours(), reservations.guestMaxUnits());
 	}
 }

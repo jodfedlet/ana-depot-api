@@ -169,6 +169,12 @@ class CoreConfig {
 	}
 
 	@Bean
+	com.anadepot.core.settings.service.OrderTermsService orderTermsService(com.anadepot.core.settings.repository.OrderTermsRepository repository, AnaProperties properties, AuditRecorder audit,
+			DomainEventRecorder events, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.settings.serviceImpl.OrderTermsServiceImpl(repository, properties.legal() == null ? null : properties.legal().termsVersion(), audit, events, tx, clock);
+	}
+
+	@Bean
 	com.anadepot.core.settings.service.StoreSettingsService storeSettingsService(com.anadepot.core.settings.repository.PickupSettingsRepository repository, AuditRecorder audit,
 			DomainEventRecorder events, TransactionBoundary tx, Clock clock) {
 		return new com.anadepot.core.settings.serviceImpl.StoreSettingsServiceImpl(repository, audit, events, tx, clock);

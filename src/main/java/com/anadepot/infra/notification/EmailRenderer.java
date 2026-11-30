@@ -70,6 +70,7 @@ class EmailRenderer {
 			case RESERVATION_SUBMITTED -> "submitted";
 			case RESERVATION_CONFIRMED -> "confirmed";
 			case RESERVATION_REJECTED -> "rejected";
+			case RESERVATION_PREPARING -> "preparing";
 			case RESERVATION_READY_FOR_PICKUP -> "ready";
 			case RESERVATION_COLLECTED -> "collected";
 			case RESERVATION_CANCELLED -> "cancelled";

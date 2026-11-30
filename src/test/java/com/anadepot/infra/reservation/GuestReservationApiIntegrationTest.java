@@ -136,7 +136,9 @@ class GuestReservationApiIntegrationTest extends ReservationHttpSupport {
 		var errors = new ArrayList<String>();
 		body(result).get("errors").forEach(e -> errors.add(e.get("field").asString() + ":" + e.get("code").asString()));
 		assertThat(errors).contains("lines[0].productId:required", "lines[0].quantity:quantity_invalid", "lines[0].currency:currency_invalid",
-				"contact.firstName:required", "contact.dialCode:invalid", "contact.phone:invalid", "contact.email:invalid", "locale:invalid", "acknowledgedTerms:terms_not_acknowledged");
+				"contact.firstName:required", "contact.dialCode:invalid", "contact.phone:invalid", "contact.email:invalid", "locale:invalid");
+		// the store has published no terms in this context: there is nothing to accept, so a missing acknowledgement is NOT an error (it is enforced when terms are published: OrderTermsApiIntegrationTest)
+		assertThat(errors).doesNotContain("acknowledgedTerms:terms_not_acknowledged");
 	}
 
 	@Test

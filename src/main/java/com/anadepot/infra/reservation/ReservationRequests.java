@@ -60,7 +60,7 @@ public final class ReservationRequests {
 	}
 
 	/** Validates everything, collecting all issues; returns the domain command only when there are none. */
-	static SubmitReservationCommand toCommand(CreateReservationRequest body, com.anadepot.core.shared.Actor actor, String idempotencyKey) {
+	static SubmitReservationCommand toCommand(CreateReservationRequest body, com.anadepot.core.shared.Actor actor, String idempotencyKey, boolean termsRequired) {
 		var issues = new ArrayList<FieldIssue>();
 		var lines = new ArrayList<SubmitReservationCommand.Line>();
 		if (body == null) {
@@ -106,7 +106,7 @@ public final class ReservationRequests {
 		} else if (!LOCALES.contains(locale)) {
 			issues.add(new FieldIssue("locale", "invalid"));
 		}
-		if (!Boolean.TRUE.equals(body.acknowledgedTerms())) {
+		if (termsRequired && !Boolean.TRUE.equals(body.acknowledgedTerms())) {   // only when the store published terms: nobody can accept terms that do not exist
 			issues.add(new FieldIssue("acknowledgedTerms", "terms_not_acknowledged"));
 		}
 		com.anadepot.core.payment.model.PaymentMethod paymentMethod = null;

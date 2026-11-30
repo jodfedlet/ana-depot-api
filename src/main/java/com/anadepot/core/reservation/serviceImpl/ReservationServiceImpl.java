@@ -137,7 +137,9 @@ public class ReservationServiceImpl implements ReservationService {
 		var contact = cmd.contact();
 		var customer = customerOf(cmd.actor(), contact, now);
 		var submitted = Reservation.submit(UUID.randomUUID(), newReference(), cmd.locale(), contact, customer.id(), lines, pickupSnapshot, now);
-		submitted.acknowledgeTerms(cmd.termsVersion(), now);   // the terms were accepted by submitting (the REST layer refuses a request without acknowledgement)
+		if (cmd.termsAcknowledged()) {
+			submitted.acknowledgeTerms(cmd.termsVersion(), now);   // the terms were accepted by submitting (the REST layer refuses a request without acknowledgement when terms are published)
+		}
 		var reservation = reservations.save(submitted);
 		var submitter = cmd.actor() == null ? Actor.guest() : cmd.actor();
 		record(reservation, "reservation.submitted", "RESERVATION_SUBMITTED", submitter, null, null);
@@ -366,6 +368,7 @@ public class ReservationServiceImpl implements ReservationService {
 			case "reservation.submitted" -> NotificationType.RESERVATION_SUBMITTED;
 			case "reservation.confirmed" -> NotificationType.RESERVATION_CONFIRMED;
 			case "reservation.rejected" -> NotificationType.RESERVATION_REJECTED;
+			case "reservation.preparing" -> NotificationType.RESERVATION_PREPARING;
 			case "reservation.ready_for_pickup" -> NotificationType.RESERVATION_READY_FOR_PICKUP;
 			case "reservation.collected" -> NotificationType.RESERVATION_COLLECTED;
 			case "reservation.cancelled" -> NotificationType.RESERVATION_CANCELLED;

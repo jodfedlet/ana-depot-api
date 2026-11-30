@@ -134,7 +134,8 @@ public class UploadServiceImpl implements UploadService {
 				stored = inspected;
 				problem = signatureProblem;
 			} else {
-				var sanitized = sanitizer.sanitize(pending.objectKey(), pending.maxBytes());
+				// the re-encoded copy may be larger than the (already checked) upload, e.g. a tightly compressed PNG: it is bounded by the configured maximum, not by the declared size
+				var sanitized = sanitizer.sanitize(pending.objectKey(), maxBytes);
 				stored = sanitized.ok() ? new ObjectStorage.StoredObject(sanitized.size(), sanitized.contentType(), inspected.head()) : inspected;
 				problem = sanitized.ok() ? null : sanitized.problem();
 			}

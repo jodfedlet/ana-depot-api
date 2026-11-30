@@ -39,7 +39,8 @@ public final class ReservationRequests {
 		}
 	}
 
-	public record CreateReservationRequest(List<LineRequest> lines, ContactRequest contact, String locale, Boolean acknowledgedTerms) {
+	/** {@code paymentMethod}: MONCASH or NATCASH to pay outside the platform and send a receipt; PAY_LATER or absent = reservation only (pay at pickup). Availability is enforced by the server. */
+	public record CreateReservationRequest(List<LineRequest> lines, ContactRequest contact, String locale, Boolean acknowledgedTerms, String paymentMethod) {
 	}
 
 	public record LookupRequest(String reference, String phone) {
@@ -108,10 +109,22 @@ public final class ReservationRequests {
 		if (!Boolean.TRUE.equals(body.acknowledgedTerms())) {
 			issues.add(new FieldIssue("acknowledgedTerms", "terms_not_acknowledged"));
 		}
+		com.anadepot.core.payment.model.PaymentMethod paymentMethod = null;
+		var chosen = body.paymentMethod() == null ? "" : body.paymentMethod().strip().toUpperCase(java.util.Locale.ROOT);
+		if (!chosen.isEmpty() && !chosen.equals("PAY_LATER")) {
+			try {
+				paymentMethod = com.anadepot.core.payment.model.PaymentMethod.valueOf(chosen);
+				if (!paymentMethod.isManual()) {
+					issues.add(new FieldIssue("paymentMethod", "invalid"));   // cash is the default and Stripe is paid after the reservation is ready, never chosen here
+				}
+			} catch (IllegalArgumentException e) {
+				issues.add(new FieldIssue("paymentMethod", "invalid"));
+			}
+		}
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		return new SubmitReservationCommand(List.copyOf(lines), contact, locale, null, actor, idempotencyKey);
+		return new SubmitReservationCommand(List.copyOf(lines), contact, locale, null, actor, idempotencyKey).withPaymentMethod(paymentMethod);
 	}
 
 	public static Contact toContact(ProfileRequest body) {

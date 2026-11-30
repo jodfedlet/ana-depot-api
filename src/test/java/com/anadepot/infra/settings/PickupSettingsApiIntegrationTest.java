@@ -47,18 +47,24 @@ class PickupSettingsApiIntegrationTest extends ApiTestSupport {
 	}
 
 	@Test
-	void beforeTheOwnerConfiguresAnythingPickupIsNotConfiguredAndNothingIsInvented() throws Exception {
+	void beforeTheOwnerConfiguresAnythingPickupUsesDefaultsAndDoesNotInventAnAddress() throws Exception {
 		get("/api/v1/store/pickup", null).andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("not_configured"))
-				.andExpect(jsonPath("$.location").doesNotExist())
-				.andExpect(jsonPath("$.instructions").doesNotExist());
+				.andExpect(jsonPath("$.location.storeName").value("Ana Dépôt"))
+				.andExpect(jsonPath("$.location.addressLine").value(""))
+				.andExpect(jsonPath("$.location.phone").value(""))
+				.andExpect(jsonPath("$.openingHoursAreDefault").value(true))
+				.andExpect(jsonPath("$.instructions.general.fr").isNotEmpty())
+				.andExpect(jsonPath("$.instructions.general.ht").isNotEmpty());
 		var admin = newStaffToken();
 		get("/api/v1/admin/settings/pickup", admin).andExpect(status().isOk())
-				.andExpect(jsonPath("$.enabled").value(false))
+				.andExpect(jsonPath("$.enabled").value(true))
 				.andExpect(jsonPath("$.version").doesNotExist())
-				.andExpect(jsonPath("$.holdPeriodDays").doesNotExist())   // the store has set none of its own...
-				.andExpect(jsonPath("$.effectiveHoldPeriodDays").value(3))   // ...so the approved default of three days (D6) applies to newly ready reservations
-				.andExpect(jsonPath("$.location.storeName").value(""));
+				.andExpect(jsonPath("$.holdPeriodDays").value(5))
+				.andExpect(jsonPath("$.effectiveHoldPeriodDays").value(5))
+				.andExpect(jsonPath("$.openingHoursAreDefault").value(true))
+				.andExpect(jsonPath("$.location.storeName").value("Ana Dépôt"))
+				.andExpect(jsonPath("$.location.addressLine").value(""));
 	}
 
 	@Test
@@ -74,13 +80,13 @@ class PickupSettingsApiIntegrationTest extends ApiTestSupport {
 				.andExpect(jsonPath("$.location.addressLine").value("0 Test Street"))
 				.andExpect(jsonPath("$.location.schedule.length()").value(2))
 				.andExpect(jsonPath("$.instructions.general.ht").value("Vini ak referans ou"))
-				.andExpect(jsonPath("$.instructions.policy.fr").value(""))          // both language keys always present
+				.andExpect(jsonPath("$.instructions.policy.fr").isNotEmpty())   // an empty saved policy is filled with the default text
 				.andExpect(jsonPath("$.holdPeriodDays").doesNotExist());              // internal setting, not public
 		// disabled: only the owner's public message, never the location
 		put("/api/v1/admin/settings/pickup", body(false, 0L), admin).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
 		get("/api/v1/store/pickup", null).andExpect(jsonPath("$.status").value("disabled"))
 				.andExpect(jsonPath("$.unavailableMessage.fr").value("Fermé pour travaux (test)"))
-				.andExpect(jsonPath("$.location").doesNotExist());
+				.andExpect(jsonPath("$.location.addressLine").value("0 Test Street"));
 		assertThat(saved).isNotNull();
 	}
 

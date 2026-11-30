@@ -20,10 +20,10 @@ interface ReservationJpaRepository extends JpaRepository<ReservationEntity, UUID
 
 	org.springframework.data.domain.Page<ReservationEntity> findByCustomerIdOrderByCreatedAtDescIdAsc(UUID customerId, org.springframework.data.domain.Pageable pageable);
 
-	@Query("select coalesce(sum(l.quantity), 0) from ReservationLineEntity l where l.reservation.status in ('PENDING_REVIEW', 'CONFIRMED', 'READY_FOR_PICKUP') and l.productId = :productId and l.variantId is null")
+	@Query("select coalesce(sum(l.quantity), 0) from ReservationLineEntity l where l.reservation.status in ('PENDING_REVIEW', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP') and l.productId = :productId and l.variantId is null")
 	long openHeldForProduct(UUID productId);
 
-	@Query("select coalesce(sum(l.quantity), 0) from ReservationLineEntity l where l.reservation.status in ('PENDING_REVIEW', 'CONFIRMED', 'READY_FOR_PICKUP') and l.variantId = :variantId")
+	@Query("select coalesce(sum(l.quantity), 0) from ReservationLineEntity l where l.reservation.status in ('PENDING_REVIEW', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP') and l.variantId = :variantId")
 	long openHeldForVariant(UUID variantId);
 
 	@Query(value = """

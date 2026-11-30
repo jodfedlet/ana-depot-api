@@ -72,12 +72,14 @@ public class ReservationServiceImpl implements ReservationService {
 	private final PickupSnapshotProvider pickup;
 	private final HoldPolicy holdPolicy;
 	private final ReservationLimits limits;
+	private final com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook;
 	private final SecureRandom random = new SecureRandom();
 
 	public ReservationServiceImpl(ReservationRepository reservations, InventoryRepository inventory, CatalogService catalog,
 			CustomerRepository customers, AuditRecorder audit, DomainEventRecorder events, OperationMetrics metrics,
 			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, PickupSnapshotProvider pickup, NotificationRecorder notifications, HoldPolicy holdPolicy,
-			ReservationLimits limits) {
+			ReservationLimits limits, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook) {
+		this.paymentHook = paymentHook;
 		this.limits = limits;
 		this.holdPolicy = holdPolicy;
 		this.pickup = pickup;
@@ -101,7 +103,8 @@ public class ReservationServiceImpl implements ReservationService {
 		if (cmd.lines() == null || cmd.lines().isEmpty()) {
 			throw new DomainRuleViolation("cart_empty", "A reservation needs at least one line");
 		}
-		var fingerprint = Fingerprint.of(cmd.lines(), cmd.contact(), cmd.locale());
+		paymentHook.validateChoice(cmd.paymentMethod());   // before anything is held: an unavailable method is refused on its own, whatever the frontend showed
+		var fingerprint = cmd.paymentMethod() == null ? Fingerprint.of(cmd.lines(), cmd.contact(), cmd.locale()) : Fingerprint.of(cmd.lines(), cmd.contact(), cmd.locale(), cmd.paymentMethod());
 		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "reservation.submit", fingerprint,
 				() -> tx.inTransaction(() -> doSubmit(cmd).id()), this::get);
 	}
@@ -136,7 +139,9 @@ public class ReservationServiceImpl implements ReservationService {
 		var submitted = Reservation.submit(UUID.randomUUID(), newReference(), cmd.locale(), contact, customer.id(), lines, pickupSnapshot, now);
 		submitted.acknowledgeTerms(cmd.termsVersion(), now);   // the terms were accepted by submitting (the REST layer refuses a request without acknowledgement)
 		var reservation = reservations.save(submitted);
-		record(reservation, "reservation.submitted", "RESERVATION_SUBMITTED", cmd.actor() == null ? Actor.guest() : cmd.actor(), null, null);
+		var submitter = cmd.actor() == null ? Actor.guest() : cmd.actor();
+		record(reservation, "reservation.submitted", "RESERVATION_SUBMITTED", submitter, null, null);
+		paymentHook.onSubmitted(reservation, cmd.paymentMethod(), submitter);   // MonCash / NatCash instructions (when chosen) and the team's alerts, in this same transaction
 		return reservation;
 	}
 
@@ -205,6 +210,11 @@ public class ReservationServiceImpl implements ReservationService {
 	}
 
 	@Override
+	public Reservation startPreparing(UUID id, Actor actor, String key) {
+		return transition(id, actor, key, "preparing", "", r -> r.startPreparing(actor, clock.instant()), "reservation.preparing", "RESERVATION_PREPARING", null);
+	}
+
+	@Override
 	public Reservation markReady(UUID id, Actor actor, Instant expiresAt, String key) {
 		return transition(id, actor, key, "ready", String.valueOf(expiresAt), r -> {
 			var now = clock.instant();
@@ -243,6 +253,7 @@ public class ReservationServiceImpl implements ReservationService {
 			reservation.cancelByCustomer(cancelActor, clock.instant(), reason);
 			applyStockEffects(reservation, before);
 			reservations.save(reservation);
+			paymentHook.onClosed(reservation, cancelActor);
 			// the audit trail never holds the customer's own words: only that a reason was given and how long it was
 			record(reservation, "reservation.cancelled_by_customer", "RESERVATION_CANCELLED_BY_CUSTOMER", cancelActor, before, "customer reason (" + reason.strip().length() + " characters)");
 			return reservation;
@@ -313,6 +324,9 @@ public class ReservationServiceImpl implements ReservationService {
 			action.accept(reservation);
 			applyStockEffects(reservation, before);
 			reservations.save(reservation);
+			if (before.isOpen() && !reservation.status().isOpen() && reservation.status() != ReservationStatus.COLLECTED) {
+				paymentHook.onClosed(reservation, actor);   // rejected / cancelled / expired: a payment nobody claimed is closed, one with a receipt is flagged for staff
+			}
 			record(reservation, eventType, auditAction, actor, before, reason);
 			return reservation.id();
 		}), this::get);

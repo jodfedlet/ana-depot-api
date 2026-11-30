@@ -112,13 +112,10 @@ public final class Product {
 	}
 
 	/**
-	 * What a customer-facing (ACTIVE) product needs: SKU, an active price, at least one active variant when it has
-	 * variants, and every attribute the category marks as required.
+	 * What a customer-facing (ACTIVE) product needs: an active price, at least one active variant when it has
+	 * variants, and every attribute the category marks as required. The product reference (SKU) stays optional.
 	 */
 	public void requirePublishable(Category category) {
-		if (sku == null) {
-			throw new DomainRuleViolation("sku_required", "A SKU is required to publish a product");
-		}
 		if (!pricing.hasActivePrice()) {
 			throw new DomainRuleViolation("price_required", "A product needs at least one active price (HTG and/or USD) to be published");
 		}

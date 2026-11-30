@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 class ReportRepositoryAdapter implements ReportRepository {
 
-	private static final List<ReservationStatus> OPEN = List.of(ReservationStatus.PENDING_REVIEW, ReservationStatus.CONFIRMED, ReservationStatus.READY_FOR_PICKUP);
+	private static final List<ReservationStatus> OPEN = List.of(ReservationStatus.PENDING_REVIEW, ReservationStatus.CONFIRMED, ReservationStatus.PREPARING, ReservationStatus.READY_FOR_PICKUP);
 
 	@PersistenceContext
 	private EntityManager em;

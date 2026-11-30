@@ -55,7 +55,7 @@ class ReservationController {
 		}
 		Actors.refuseSuspended(authentication);
 		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey).withTermsVersion(properties.legal().termsVersion());
-		return ResponseEntity.status(HttpStatus.CREATED).body(CustomerReservationView.of(reservations.submit(command)));
+		return ResponseEntity.status(HttpStatus.CREATED).body(views.detail(reservations.submit(command)));
 	}
 
 	/**

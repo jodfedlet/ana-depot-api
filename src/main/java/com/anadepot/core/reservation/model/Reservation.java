@@ -16,7 +16,8 @@ import java.util.UUID;
  * A reservation: the customer's request to collect goods at the store.
  *
  * <pre>
- * PENDING_REVIEW --accept--> CONFIRMED --markReady--> READY_FOR_PICKUP --collect--> COLLECTED
+ * PENDING_REVIEW --accept--> CONFIRMED --startPreparing--> PREPARING --markReady--> READY_FOR_PICKUP --collect--> COLLECTED
+ * (PREPARING is an optional step: a confirmed order may also go straight to ready.)
  *      | reject (reason)                                  (needs EVERY currency paid)
  *      +----------- cancel (reason) from any open status -------------> CANCELLED
  *                   expire (system, from CONFIRMED/READY; timing is NOT decided) -> EXPIRED
@@ -118,8 +119,14 @@ public final class Reservation {
 	}
 
 	/** {@code expiresAt}: the pickup deadline (set by the service from the hold policy, D6), after which the system expires the reservation. */
+	/** The store has started to prepare the order. From here the customer can no longer cancel online (D7). */
+	public void startPreparing(Actor actor, Instant now) {
+		require(status == ReservationStatus.CONFIRMED, "Only a confirmed reservation can start being prepared");
+		move(ReservationStatus.PREPARING, null, null, now, actor);
+	}
+
 	public void markReady(Actor actor, Instant now, Instant expiresAt) {
-		require(status == ReservationStatus.CONFIRMED, "Only a confirmed reservation can be marked ready");
+		require(status == ReservationStatus.CONFIRMED || status == ReservationStatus.PREPARING, "Only a confirmed or preparing reservation can be marked ready");
 		this.readyAt = now;
 		this.expiresAt = expiresAt;
 		move(ReservationStatus.READY_FOR_PICKUP, null, null, now, actor);
@@ -157,8 +164,7 @@ public final class Reservation {
 	}
 
 	public void expire(Actor actor, Instant now) {
-		require(status == ReservationStatus.PENDING_REVIEW || status == ReservationStatus.CONFIRMED || status == ReservationStatus.READY_FOR_PICKUP,
-				"Only a pending, confirmed or ready reservation can expire");
+		require(status.isOpen(), "Only an open reservation can expire");
 		move(ReservationStatus.EXPIRED, "EXPIRED", null, now, actor);
 	}
 

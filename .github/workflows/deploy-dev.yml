@@ -1,9 +1,15 @@
-# Ana Dépôt API: test, build, push and deploy to the DEV Azure Container App.
-# Operator guide (one-time Azure/GitHub setup, rollback): docs/deployment/github-actions-dev.md
+# Ana Dépôt API: test, build, publish to GHCR and deploy to the DEV Azure Container App.
+# Operator guide (one-time Azure/GitHub setup, GHCR pull secret, rollback): docs/deployment/github-actions-dev.md
 #
-#   push to main / manual run  ->  mvn verify  ->  docker build (existing Dockerfile)  ->  push to ACR (tag = commit SHA)  ->  az containerapp update
+#   push to main / manual run
+#     -> ./mvnw verify (Java version taken from pom.xml)
+#     -> confirm ca-ana-depot-api-dev already exists (this file never creates Azure resources)
+#     -> docker build -> push ghcr.io/<owner>/ana-depot-api:<commit SHA>
+#     -> az containerapp update --image <that tag>
 #
-# The deploy job needs the test job: a red test run never reaches Azure. No secret is stored in this repository; Azure access is OIDC (no password, no client secret).
+# Azure access is OIDC (no client secret). The image is published with the job's GITHUB_TOKEN (packages: write).
+# The Container App pulls the private package with its own read:packages secret. This workflow never reads or prints that secret.
+# The deployment tag is the full commit SHA. `latest` is never built, pushed or deployed.
 
 name: Deploy API (dev)
 
@@ -21,12 +27,12 @@ permissions:
   contents: read
 
 env:
-  # Existing Azure resources (nothing here is created by the workflow). Override with repository VARIABLES, never with secrets: these are names, not credentials.
-  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'ana-company-dev-rg' }}
-  AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP || 'ana-depot-api-dev' }}
-  ACR_NAME: ${{ vars.ACR_NAME || 'anadepotdevregistry' }}
-  ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER || 'anadepotdevregistry.azurecr.io' }}
-  IMAGE_REPOSITORY: ana-depot-api
+  # Fixed DEV names. Not repository variables: a leftover variable must not point this workflow at another app or an ACR.
+  AZURE_RESOURCE_GROUP: rg-ana-depot-dev
+  AZURE_CONTAINER_APP: ca-ana-depot-api-dev
+  AZURE_REGION: eastus
+  IMAGE_NAME: ana-depot-api
+  READINESS_PATH: /actuator/health/readiness
 
 jobs:
   test:
@@ -41,43 +47,63 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Java 25
+      # pom.xml <java.version> is the source of truth (25 today). The Dockerfile's Temurin tag must match it.
+      - name: Read the Java version from pom.xml
+        id: java
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/.*<java.version>\([^<]*\)<\/java.version>.*/\1/p' pom.xml | head -n 1)"
+          if [[ ! "${version}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::pom.xml java.version is missing or not a number: '${version}'"
+            exit 1
+          fi
+          if ! grep -q "eclipse-temurin:${version}-jdk" Dockerfile; then
+            echo "::error::Dockerfile does not use eclipse-temurin:${version}-jdk, which is java.version in pom.xml."
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "Java ${version}, from pom.xml; the image build uses the same major version."
+
+      - name: Set up Java
         uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: ${{ steps.java.outputs.version }}
           cache: maven
 
       # The integration tests start PostgreSQL and MinIO with Testcontainers; the GitHub-hosted runner provides Docker.
+      # ./mvnw is the Maven version the repository pins (.mvn/wrapper/maven-wrapper.properties).
       - name: Run the test suite
-        run: mvn -B -ntp verify
+        run: ./mvnw -B -ntp verify
 
   deploy:
-    name: Build image, push to ACR, deploy to dev
+    name: Publish to GHCR and deploy to dev
     needs: test
-    # Only the main branch deploys. A manual run from another branch still runs the tests above, but never reaches Azure (the federated credential is also scoped to main).
+    # Only the main branch deploys. A manual run from another branch still runs the tests above, but never reaches Azure
+    # (the federated credential is also scoped to main).
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: read
-      id-token: write   # lets azure/login exchange the GitHub OIDC token for an Azure token; nothing else needs it
-    env:
-      IMAGE: ${{ vars.ACR_LOGIN_SERVER || 'anadepotdevregistry.azurecr.io' }}/ana-depot-api:${{ github.sha }}
+      packages: write   # GITHUB_TOKEN may push ghcr.io/<owner>/ana-depot-api; nothing else is granted
+      id-token: write   # azure/login exchanges the GitHub OIDC token; no Azure client secret
     steps:
       - name: Check out
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
 
-      # The existing Dockerfile (multi-stage, non-root, no secret baked in). The tag is the commit SHA; there is no `latest`.
-      - name: Build the image
+      - name: Name the image
         run: |
-          docker build \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --tag "${IMAGE}" \
-            .
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          image="ghcr.io/${owner}/${IMAGE_NAME}:${GITHUB_SHA}"
+          case "${image}" in
+            *:latest|*:latest@*) echo "::error::Refusing to publish or deploy a latest tag."; exit 1 ;;
+          esac
+          echo "IMAGE=${image}" >> "${GITHUB_ENV}"
+          echo "Image ${image}"
 
       - name: Sign in to Azure (OIDC)
         uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
@@ -86,53 +112,181 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Sign in to the registry
-        run: az acr login --name "${ACR_NAME}"
-
-      - name: Push the image
-        run: docker push "${IMAGE}"
-
       - name: Install the Container Apps CLI extension
         run: az extension add --name containerapp --upgrade --yes --only-show-errors
 
-      # Only the image changes. Environment variables, secrets, ingress, scale rules and probes of the app are left exactly as configured in Azure.
+      # Fail before the image build when the app is missing or cannot pull from GHCR.
+      # Queries request names and secret *references* only. Never `az containerapp secret show` (that prints the value).
+      - name: Confirm the Container App exists and can pull from GHCR
+        run: |
+          set -euo pipefail
+          if ! info="$(az containerapp show \
+                --name "${AZURE_CONTAINER_APP}" \
+                --resource-group "${AZURE_RESOURCE_GROUP}" \
+                --query "{name:name,location:location,revisionMode:properties.configuration.activeRevisionsMode,external:properties.configuration.ingress.external}" \
+                --output json)"; then
+            echo "::error::Container App ${AZURE_CONTAINER_APP} was not found in ${AZURE_RESOURCE_GROUP}. This workflow does not create Azure resources. Create it first (docs/deployment/github-actions-dev.md, section 1)."
+            exit 1
+          fi
+          echo "Container App: ${info}"
+          location="$(printf '%s' "${info}" | sed -n 's/.*"location"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+          if [[ "${location}" != "${AZURE_REGION}" ]]; then
+            echo "::warning::${AZURE_CONTAINER_APP} is in ${location:-unknown}; the DEV architecture uses ${AZURE_REGION} (East US)."
+          fi
+
+          username="$(az containerapp show \
+            --name "${AZURE_CONTAINER_APP}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --query "properties.configuration.registries[?server=='ghcr.io'] | [0].username" \
+            --output tsv)"
+          secret_ref="$(az containerapp show \
+            --name "${AZURE_CONTAINER_APP}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --query "properties.configuration.registries[?server=='ghcr.io'] | [0].passwordSecretRef" \
+            --output tsv)"
+          if [[ -z "${username}" || -z "${secret_ref}" ]]; then
+            echo "::error::${AZURE_CONTAINER_APP} has no ghcr.io registry entry with a username and passwordSecretRef. Store a GitHub read:packages token as a Container App secret and attach it (docs/deployment/github-actions-dev.md, section 1.4). This workflow does not set that secret."
+            exit 1
+          fi
+          if [[ ! "${secret_ref}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+            echo "::error::GHCR passwordSecretRef '${secret_ref}' is not a plain secret name. Refusing to continue."
+            exit 1
+          fi
+          secret_names="$(az containerapp secret list \
+            --name "${AZURE_CONTAINER_APP}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --query "[].name" \
+            --output tsv)"
+          if ! printf '%s\n' "${secret_names}" | grep -qx "${secret_ref}"; then
+            echo "::error::Registry passwordSecretRef '${secret_ref}' does not match a secret name on ${AZURE_CONTAINER_APP}. Secret values are not read by this workflow."
+            exit 1
+          fi
+          echo "GHCR pull is configured for user ${username} via Container App secret name ${secret_ref}. The secret value was not read."
+
+      # Labels come from the Dockerfile ARGs (source links the GHCR package to this repository).
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform linux/amd64 \
+            --build-arg "IMAGE_SOURCE=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --tag "${IMAGE}" \
+            .
+
+      # The image must not run as root, and /app must not contain an env file or a key. The JVM is not started.
+      - name: Check the image
+        run: |
+          set -euo pipefail
+          uid="$(docker run --rm --platform linux/amd64 --entrypoint id "${IMAGE}" -u)"
+          test "${uid}" = "10001" || { echo "::error::The image runs as uid ${uid}, expected 10001 (non-root)."; exit 1; }
+          if docker run --rm --platform linux/amd64 --entrypoint sh "${IMAGE}" -c 'find /app \( -name ".env" -o -name ".env.*" -o -name "*.env" -o -name "signing_key.json" -o -name "*.pem" -o -name "*.key" \) | grep -q .'; then
+            echo "::error::The application directory contains an env, key or certificate file."
+            exit 1
+          fi
+          echo "Image runs as uid ${uid} and carries no env or key files."
+
+      - name: Sign in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${REGISTRY_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Push the image
+        run: |
+          set -euo pipefail
+          case "${IMAGE}" in
+            *:latest) echo "::error::Refusing to push latest."; exit 1 ;;
+          esac
+          docker push "${IMAGE}"
+
+      # Only the image changes. Environment variables, secrets, ingress, scale rules and probes stay as configured in Azure.
       - name: Deploy the image to the Container App
         run: |
+          set -euo pipefail
           az containerapp update \
             --name "${AZURE_CONTAINER_APP}" \
             --resource-group "${AZURE_RESOURCE_GROUP}" \
             --image "${IMAGE}" \
             --output none
 
-      # Wait for the revision that runs this image to be healthy, then ask the application itself (the public readiness endpoint: it answers status only, no details).
+      # The revision is the newest one whose image is this commit (a re-run must not watch an older replica of the same tag).
+      # Azure's healthState is Healthy only when the app's own probes pass;
+      # None means no probe is configured, and the HTTP check below is then the proof. The HTTP check calls the revision's own
+      # hostname when it has one, so a Multiple-revision app is not judged by whichever revision still owns traffic.
       - name: Verify the new revision
         run: |
           set -euo pipefail
           revision=""
-          for attempt in $(seq 1 30); do
-            row=$(az containerapp revision list \
+          running=""
+          health=""
+          for attempt in $(seq 1 60); do
+            row="$(az containerapp revision list \
               --name "${AZURE_CONTAINER_APP}" --resource-group "${AZURE_RESOURCE_GROUP}" \
-              --query "[?properties.template.containers[0].image=='${IMAGE}'] | [0].[name, properties.runningState, properties.healthState]" \
-              --output tsv)
-            revision=$(echo "${row}" | cut -f1); running=$(echo "${row}" | cut -f2); health=$(echo "${row}" | cut -f3)
-            echo "attempt ${attempt}: revision=${revision:-none} running=${running:-?} health=${health:-?}"
+              --query "[?properties.template.containers[0].image=='${IMAGE}'] | sort_by(@, &properties.createdTime) | [-1].[name, properties.runningState, properties.healthState]" \
+              --output tsv)"
+            revision="$(printf '%s' "${row}" | cut -f1)"
+            running="$(printf '%s' "${row}" | cut -f2)"
+            health="$(printf '%s' "${row}" | cut -f3)"
+            echo "attempt ${attempt}: revision=${revision:-none} running=${running:-none} health=${health:-none}"
             case "${running}" in
-              Failed|Degraded) echo "::error::Revision ${revision} is ${running}. The previous revision keeps serving; see docs/deployment/github-actions-dev.md (rollback)."; exit 1 ;;
+              Failed|Degraded)
+                echo "::error::Revision ${revision:-unknown} is ${running}. A failed run does not roll Azure back; reactivate the previous revision (docs/deployment/github-actions-dev.md, rollback)."
+                exit 1
+                ;;
             esac
-            if [[ "${running}" == Running* && "${health}" == "Healthy" ]]; then break; fi
-            if [[ "${attempt}" == 30 ]]; then echo "::error::Revision did not become healthy in 5 minutes."; exit 1; fi
+            if [[ "${running}" == "Running" && ( "${health}" == "Healthy" || "${health}" == "None" || -z "${health}" ) ]]; then
+              break
+            fi
+            if [[ "${attempt}" -eq 60 ]]; then
+              echo "::error::Revision for ${IMAGE} was not Running within 10 minutes (last running=${running:-none} health=${health:-none})."
+              exit 1
+            fi
             sleep 10
           done
 
-          fqdn=$(az containerapp show --name "${AZURE_CONTAINER_APP}" --resource-group "${AZURE_RESOURCE_GROUP}" --query "properties.configuration.ingress.fqdn" --output tsv)
-          if [[ -z "${fqdn}" ]]; then echo "::warning::The app has no external ingress; skipped the HTTP readiness check."; exit 0; fi
+          external="$(az containerapp show \
+            --name "${AZURE_CONTAINER_APP}" --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --query "properties.configuration.ingress.external" --output tsv)"
+          host="$(az containerapp revision show \
+            --name "${AZURE_CONTAINER_APP}" --resource-group "${AZURE_RESOURCE_GROUP}" --revision "${revision}" \
+            --query "properties.fqdn" --output tsv)"
+          if [[ -z "${host}" ]]; then
+            host="$(az containerapp show \
+              --name "${AZURE_CONTAINER_APP}" --resource-group "${AZURE_RESOURCE_GROUP}" \
+              --query "properties.configuration.ingress.fqdn" --output tsv)"
+          fi
+          if [[ "${external,,}" != "true" ]]; then
+            if [[ "${health}" == "Healthy" ]]; then
+              echo "::warning::Ingress is not external; skipped the HTTP readiness check. Azure reports revision ${revision} Healthy."
+              echo "REVISION=${revision}" >> "${GITHUB_ENV}"
+              exit 0
+            fi
+            echo "::error::Ingress is not external and revision ${revision} health is ${health:-none}, so readiness could not be checked. Set an external ingress or HTTP probes on ${READINESS_PATH}."
+            exit 1
+          fi
+          if [[ -z "${host}" ]]; then
+            echo "::error::Revision ${revision} has no hostname to check."
+            exit 1
+          fi
+
           for attempt in $(seq 1 18); do
-            body=$(curl --silent --show-error --max-time 10 "https://${fqdn}/actuator/health/readiness" || true)
-            echo "readiness attempt ${attempt}: ${body:-no answer}"
-            if echo "${body}" | grep -q '"status":"UP"'; then echo "Readiness is UP on revision ${revision}."; exit 0; fi
+            body_file="$(mktemp)"
+            code="$(curl --silent --show-error --max-time 15 --output "${body_file}" --write-out '%{http_code}' "https://${host}${READINESS_PATH}" || true)"
+            body="$(head -c 300 "${body_file}" 2>/dev/null || true)"
+            rm -f "${body_file}"
+            echo "readiness attempt ${attempt}: HTTP ${code:-none} ${body:-no answer}"
+            if [[ "${code}" == "200" ]] && printf '%s' "${body}" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'; then
+              echo "Readiness is UP on revision ${revision} (${host})."
+              echo "REVISION=${revision}" >> "${GITHUB_ENV}"
+              exit 0
+            fi
+            if [[ "${code}" == "404" && "${attempt}" == "1" ]]; then
+              echo "::warning::${READINESS_PATH} returned 404. It is served on port 8080 unless MANAGEMENT_SERVER_PORT moves the actuator off the ingress port."
+            fi
             sleep 10
           done
-          echo "::error::Readiness did not report UP in 3 minutes."; exit 1
+          echo "::error::Readiness did not report UP in 3 minutes on revision ${revision}."
+          exit 1
 
       - name: Summary
         if: always()
@@ -140,6 +294,7 @@ jobs:
           {
             echo "### Deploy to dev"
             echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Image: \`${IMAGE}\`"
-            echo "- Container App: \`${AZURE_CONTAINER_APP}\` (resource group \`${AZURE_RESOURCE_GROUP}\`)"
+            echo "- Image: \`${IMAGE:-unset}\`"
+            echo "- Container App: \`${AZURE_CONTAINER_APP}\` (resource group \`${AZURE_RESOURCE_GROUP}\`, ${AZURE_REGION})"
+            echo "- Revision: \`${REVISION:-not verified}\`"
           } >> "${GITHUB_STEP_SUMMARY}"

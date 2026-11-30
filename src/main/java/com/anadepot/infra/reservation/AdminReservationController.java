@@ -79,6 +79,11 @@ class AdminReservationController {
 		return detail(reservations.reject(id, Actors.staff(authentication), QueryParams.enumOf(RejectReason.class, body.reason(), "reason"), body.note(), key));
 	}
 
+	@PostMapping("/{id}/start-preparing")
+	AdminReservationDtos.Detail startPreparing(@PathVariable UUID id, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication authentication) {
+		return detail(reservations.startPreparing(id, Actors.staff(authentication), key));
+	}
+
 	@PostMapping("/{id}/ready")
 	AdminReservationDtos.Detail ready(@PathVariable UUID id, @RequestBody(required = false) AdminReservationDtos.ReadyRequest body, @RequestHeader(value = "Idempotency-Key", required = false) String key,
 			Authentication authentication) {

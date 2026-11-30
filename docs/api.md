@@ -43,7 +43,13 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `/api/v1/admin/inventory` ... (6 endpoints) | staff | `admin.write` (writes) | stock positions, adjustments, movements |
 | `/api/v1/admin/reservations` ... (9 endpoints) | staff | `admin.write` (writes) | reservation list, detail, lifecycle, notes |
 | `/api/v1/admin/payments`, `.../reservations/{id}/payments|ledger|payment-adjustments|reconciliation` (8 endpoints) | staff | `admin.write` (writes) | payments, reversals, adjustments, ledger |
-| `GET /api/v1/store/payment-options` | public | `catalog.read` | what can be paid right now: `online` (null unless available), `onlineStatus` AVAILABLE/DISABLED/TEMPORARILY_UNAVAILABLE, `atPickup.available`, `summary` BOTH/PICKUP_ONLY/NONE; see docs/payments-stripe.md |
+| `GET /api/v1/store/payment-options` | public | `catalog.read` | what can be paid right now: `online`, `onlineStatus`, `atPickup`, `summary`, and `manualMethods` (MonCash / NatCash names only, never a phone number); see docs/payments-stripe.md and docs/payments-manual.md |
+| `POST /api/v1/reservations/{reference}/manual-payment/status` | public (reference + phone, or the owner) | `payment.status` | MonCash / NatCash instructions and state; `payment` is null for reservation only |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipt` | public (same proof) | `payment.receipt` | multipart receipt (`Idempotency-Key` required). Does not confirm the payment |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` | public (same proof) | `payment.status` | the owner's own receipt bytes; no storage path |
+| `GET/PUT/DELETE /api/v1/admin/settings/payment-methods` | staff `SETTINGS_MANAGE` | `admin.write` (writes) | MonCash and NatCash recipient numbers |
+| `/api/v1/admin/manual-payments` | staff `PAYMENTS_VERIFY` (Owner, Manager) | `admin.write` (writes) | verification queue, receipt, confirm, reject, resubmission; see docs/payments-manual.md |
+| `GET /api/v1/admin/alerts`, `GET /alerts/count`, `POST /alerts/{id}/acknowledge`, `POST /alerts/acknowledge-all` | any active staff member (the alerts returned depend on `RESERVATIONS` / `PAYMENTS_VERIFY`) | `admin.write` (writes) | the team's in-app notifications; types `RESERVATION_NEW`, `PAYMENT_REQUIRED`, `RECEIPT_SUBMITTED`, `RECEIPT_RESUBMITTED`, `PAYMENT_NEEDS_ATTENTION`, `RESERVATION_CANCELLED_BY_CUSTOMER`; see docs/payments-manual.md |
 | `POST /api/v1/reservations/{reference}/payments/checkout-session` | public (reference + phone, or the owner's token) | `payment.checkout` | opens a Stripe-hosted checkout for ONE currency (`Idempotency-Key` required) |
 | `POST /api/v1/reservations/{reference}/payments/status` | public (same proof) | `payment.status` | real payment state from the database, never from the browser |
 | `POST /api/v1/webhooks/stripe` | Stripe signature | `webhook.receive` | verified Stripe events post money to the ledger |

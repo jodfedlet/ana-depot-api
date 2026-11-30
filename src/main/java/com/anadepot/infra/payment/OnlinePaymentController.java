@@ -31,10 +31,12 @@ class OnlinePaymentController {
 
 	private final OnlinePaymentService online;
 	private final com.anadepot.core.settings.service.StoreSettingsService settings;
+	private final com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods;
 
-	OnlinePaymentController(OnlinePaymentService online, com.anadepot.core.settings.service.StoreSettingsService settings) {
+	OnlinePaymentController(OnlinePaymentService online, com.anadepot.core.settings.service.StoreSettingsService settings, com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods) {
 		this.online = online;
 		this.settings = settings;
+		this.manualMethods = manualMethods;
 	}
 
 	/**
@@ -42,7 +44,7 @@ class OnlinePaymentController {
 	 * clients). {@code onlineStatus}: AVAILABLE | DISABLED (switched off, or the account cannot charge any configured currency) | TEMPORARILY_UNAVAILABLE (switched on, provider not reachable).
 	 * {@code atPickup.available}: reservations are open, so paying at pickup works. {@code summary}: BOTH | PICKUP_ONLY | NONE (NONE = reservations are closed, so nothing can be paid).
 	 */
-	record Options(OnlineOption online, String onlineStatus, AtPickup atPickup, String summary) {
+	record Options(OnlineOption online, String onlineStatus, AtPickup atPickup, String summary, List<String> manualMethods) {
 	}
 
 	record AtPickup(boolean available) {
@@ -85,7 +87,9 @@ class OnlinePaymentController {
 		var currencies = availability == com.anadepot.core.payment.service.CheckoutGateway.Availability.AVAILABLE ? online.availableCurrencies().stream().map(Enum::name).sorted().toList() : List.<String>of();
 		var pickup = settings.getPickup().availability() == com.anadepot.core.settings.model.PickupSettings.Availability.AVAILABLE;
 		var summary = !pickup ? "NONE" : currencies.isEmpty() ? "PICKUP_ONLY" : "BOTH";
-		return new Options(currencies.isEmpty() ? null : new OnlineOption("STRIPE", currencies), availability.name(), new AtPickup(pickup), summary);
+		// MonCash / NatCash the customer may CHOOSE at checkout right now (enabled, valid number, receipts can be stored). Names only: the recipient number is never published here.
+		var manual = pickup ? manualMethods.availableMethods().stream().map(Enum::name).sorted().toList() : List.<String>of();
+		return new Options(currencies.isEmpty() ? null : new OnlineOption("STRIPE", currencies), availability.name(), new AtPickup(pickup), summary, manual);
 	}
 
 	@PostMapping("/api/v1/reservations/{reference}/payments/checkout-session")

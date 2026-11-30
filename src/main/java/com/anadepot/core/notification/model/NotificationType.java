@@ -22,6 +22,16 @@ public enum NotificationType {
 	PAYMENT_FAILED("payment-failed"),
 	/** A hosted checkout session expired according to a verified provider event. */
 	CHECKOUT_EXPIRED("checkout-expired"),
+	/** MonCash / NatCash: the customer chose to pay outside the platform; this tells them where, how much and how to send the receipt. Payment CONFIRMED is {@link #PAYMENT_RECEIVED}. */
+	MANUAL_PAYMENT_INSTRUCTIONS("manual-payment-instructions"),
+	/** A receipt was received. It says the payment is NOT confirmed yet. */
+	MANUAL_PAYMENT_RECEIPT_SUBMITTED("manual-payment-receipt"),
+	/** Staff took the receipt for review. */
+	MANUAL_PAYMENT_UNDER_REVIEW("manual-payment-review"),
+	/** Staff rejected the receipt; the reason is shown. */
+	MANUAL_PAYMENT_REJECTED("manual-payment-rejected"),
+	/** Staff asked for a corrected receipt; the reason is shown. */
+	MANUAL_PAYMENT_RESUBMISSION_REQUESTED("manual-payment-resubmission"),
 	/** First sign-in of a person with no staff role (account messages reference the account, not a reservation). */
 	CUSTOMER_WELCOME("customer-welcome"),
 	/** First sign-in of a Manager or Staff member whose role comes from the identity provider. */
@@ -48,14 +58,14 @@ public enum NotificationType {
 	 */
 	public boolean important() {
 		return switch (this) {
-			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED, ACCOUNT_INVITATION -> true;
+			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED, ACCOUNT_INVITATION, MANUAL_PAYMENT_REJECTED, MANUAL_PAYMENT_RESUBMISSION_REQUESTED -> true;
 			default -> false;
 		};
 	}
 
 	/** Messages that a PUBLIC action (a reservation form, a checkout) can cause: the only ones the per-address throttle may hold back. */
 	public boolean customerTriggered() {
-		return this == RESERVATION_SUBMITTED || this == PAYMENT_FAILED || this == CHECKOUT_EXPIRED;
+		return this == RESERVATION_SUBMITTED || this == PAYMENT_FAILED || this == CHECKOUT_EXPIRED || this == MANUAL_PAYMENT_INSTRUCTIONS || this == MANUAL_PAYMENT_RECEIPT_SUBMITTED;
 	}
 
 	/** Messages about a person's account (no reservation behind them): the recipient address is read from the account at send time. */
@@ -65,5 +75,11 @@ public enum NotificationType {
 
 	public boolean isPayment() {
 		return this == PAYMENT_RECEIVED || this == PAYMENT_FAILED || this == CHECKOUT_EXPIRED;
+	}
+
+	/** MonCash / NatCash messages: they reference the manual payment EVENT (attempt id column) and are built from that event and the payment's own snapshot. */
+	public boolean isManualPayment() {
+		return this == MANUAL_PAYMENT_INSTRUCTIONS || this == MANUAL_PAYMENT_RECEIPT_SUBMITTED || this == MANUAL_PAYMENT_UNDER_REVIEW || this == MANUAL_PAYMENT_REJECTED
+				|| this == MANUAL_PAYMENT_RESUBMISSION_REQUESTED;
 	}
 }

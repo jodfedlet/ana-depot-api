@@ -8,7 +8,21 @@ import java.util.List;
  */
 public record EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup,
 		String trackUrl, String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support,
-		String termsUrl, String privacyUrl, String brandName, String expiresOn, String roleKey, String actionUrl) {
+		String termsUrl, String privacyUrl, String brandName, String expiresOn, String roleKey, String actionUrl, ManualPayment manual) {
+
+	/** A reservation or account message without a MonCash / NatCash section. */
+	public EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup, String trackUrl,
+			String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support, String termsUrl, String privacyUrl,
+			String brandName, String expiresOn, String roleKey, String actionUrl) {
+		this(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support, termsUrl,
+				privacyUrl, brandName, expiresOn, roleKey, actionUrl, null);
+	}
+
+	/** The same reservation message with the MonCash / NatCash section of one payment. */
+	public EmailView withManual(ManualPayment manual) {
+		return new EmailView(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support,
+				termsUrl, privacyUrl, brandName, expiresOn, roleKey, actionUrl, manual);
+	}
 
 	/** A reservation message: no account fields. */
 	public EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup, String trackUrl,
@@ -25,6 +39,13 @@ public record EmailView(String locale, String reference, String firstName, Strin
 	public static EmailView account(String locale, String firstName, String roleKey, String actionUrl, Support support, String termsUrl, String privacyUrl, String brandName) {
 		return new EmailView(locale, null, firstName, null, List.of(), List.of(), List.of(), null, null, null, List.of(), null, null, false, false, support, termsUrl, privacyUrl, brandName, null,
 				roleKey, actionUrl);
+	}
+
+	/**
+	 * What a MonCash / NatCash message may show: the method (message key), the exact amount due, the number to pay (only the messages that give instructions print it) and the reason the
+	 * store gave (only rejection and "send a new receipt" print it). {@code resubmissionAllowed}: whether the customer may still send a receipt.
+	 */
+	public record ManualPayment(String methodKey, String amount, String recipientPhone, String reason, boolean resubmissionAllowed) {
 	}
 
 	/** One reservation line as it was snapshotted: name, variant, quantity, selling unit, and the unit price and subtotal in the line's own currency. */

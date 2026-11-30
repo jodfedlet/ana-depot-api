@@ -28,5 +28,12 @@ public interface PaymentService {
 	 */
 	Payment recordProviderPayment(UUID reservationId, Money amount, String providerReference);
 
+	/**
+	 * Posts MonCash / NatCash money that STAFF verified from a receipt: a payment of that method plus its ledger entry, recorded by the verifying staff member. Unlike a cash payment it is
+	 * allowed before the reservation is ready (the customer pays up front), but never above what is still due in its currency ({@code balance_changed}). The caller holds the reservation
+	 * lock and guarantees "once" (the manual payment's own state machine); it runs in the caller's transaction.
+	 */
+	Payment recordVerifiedManualPayment(UUID reservationId, Money amount, com.anadepot.core.payment.model.PaymentMethod method, String reference, Actor verifier);
+
 	ReconciliationReport reconcile(UUID reservationId);
 }

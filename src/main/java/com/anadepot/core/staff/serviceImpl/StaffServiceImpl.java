@@ -65,6 +65,7 @@ public class StaffServiceImpl implements StaffService {
 		if (clean.isEmpty() || clean.length() > NOTE_MAX) {
 			throw new FieldValidationException(List.of(new FieldValidationException.FieldIssue("note", clean.isEmpty() ? "required" : "too_long")));
 		}
+		protectAssignment(actingRole(by), role);
 		var code = newCode();
 		var now = clock.instant();
 		var invitation = new StaffInvitation(UUID.randomUUID(), hash(code), clean, role, by.userId(), now, now.plus(invitationLifetime), null, null, null, null);
@@ -125,6 +126,7 @@ public class StaffServiceImpl implements StaffService {
 			var activeNow = staff.lockActiveMembers();
 			var member = staff.findMember(userId).orElseThrow(() -> new NotFoundException("Staff member", userId));
 			requireLocallyManaged(member);
+			protectOwner(actingRole(by), member.role());
 			if (member.active() == active) {
 				return member;
 			}
@@ -149,6 +151,9 @@ public class StaffServiceImpl implements StaffService {
 			var activeNow = staff.lockActiveMembers();
 			var member = staff.findMember(userId).orElseThrow(() -> new NotFoundException("Staff member", userId));
 			requireLocallyManaged(member);
+			var actor = actingRole(by);
+			protectOwner(actor, member.role());
+			protectAssignment(actor, role);
 			if (member.role() == role) {
 				return member;
 			}
@@ -159,6 +164,37 @@ public class StaffServiceImpl implements StaffService {
 			audit.record(AuditEvent.of("STAFF_ROLE_CHANGED", "staff_member", userId, by, Map.of("role", member.role().name()), Map.of("role", role.name()), null));
 			return saved;
 		});
+	}
+
+	private StaffRole actingRole(Actor by) {
+		return staff.findMember(by.userId()).map(StaffMember::role)
+				.orElseThrow(() -> new DomainRuleViolation("not_staff", "Only a staff member can change the team."));
+	}
+
+	/** An administrator may run the team. Only an owner may change an owner, and a manager or counter member may not change the team at all. */
+	private static void protectOwner(StaffRole actor, StaffRole current) {
+		if (actor == StaffRole.OWNER) {
+			return;
+		}
+		if (actor != StaffRole.ADMIN) {
+			throw new DomainRuleViolation("role_forbidden", "Only an owner or an administrator can change team access.");
+		}
+		if (current == StaffRole.OWNER) {
+			throw new DomainRuleViolation("owner_protected", "Only an owner can change the owner's access.");
+		}
+	}
+
+	/** An administrator may assign administrator, manager or counter staff. Only an owner may grant owner authority. */
+	private static void protectAssignment(StaffRole actor, StaffRole next) {
+		if (actor == StaffRole.OWNER) {
+			return;
+		}
+		if (actor != StaffRole.ADMIN) {
+			throw new DomainRuleViolation("role_forbidden", "Only an owner or an administrator can change team access.");
+		}
+		if (next == StaffRole.OWNER) {
+			throw new DomainRuleViolation("owner_protected", "Only an owner can grant owner authority.");
+		}
 	}
 
 	/** An identity-managed member's access is decided where the role is assigned; changing it here would be undone by the next synchronization, so it is refused. */

@@ -23,6 +23,8 @@ public interface ReservationService {
 	Reservation reject(UUID id, Actor actor, RejectReason reason, String note, String idempotencyKey);
 
 	/** {@code expiresAt} null = the pickup deadline from the hold policy (D6): ready time plus the hold period. */
+	Reservation startPreparing(UUID id, Actor actor, String idempotencyKey);
+
 	Reservation markReady(UUID id, Actor actor, Instant expiresAt, String idempotencyKey);
 
 	/** Requires every currency paid; deducts physical stock and releases the reservation. */

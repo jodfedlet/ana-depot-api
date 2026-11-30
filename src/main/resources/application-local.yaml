@@ -7,6 +7,11 @@ spring:
     hikari:
       maximum-pool-size: 5
       minimum-idle: 1
+ana:
+  cors:
+    # Local development only: the usual Next.js dev/preview ports, so a fresh checkout works without a hidden variable.
+    # An explicit ANA_CORS_ALLOWED_ORIGINS replaces this list (it must then include every web origin you open, e.g. both localhost and 127.0.0.1).
+    allowed-origins: ${ANA_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100}
 logging:
   structured:
     format:

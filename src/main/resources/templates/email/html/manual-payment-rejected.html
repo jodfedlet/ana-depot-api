@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!--/* manual-payment-rejected: reference, intro, manual payment box, not-confirmed notice, track. Layout, colours and every block live in html/fragments.html. */-->
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.manualRejected.title}, #{email.manualRejected.preheader}, ~{::main})}">
+<body>
+<th:block th:fragment="main">
+<th:block th:replace="~{html/fragments :: referenceBox}"></th:block>
+<p th:replace="~{html/fragments :: paragraph(#{email.manualRejected.intro})}"></p>
+<th:block th:replace="~{html/fragments :: manualBox(false, true)}"></th:block>
+<th:block th:if="${v.manual() != null and v.manual().resubmissionAllowed()}"><p th:replace="~{html/fragments :: paragraph(#{email.manualRejected.canResubmit})}"></p></th:block>
+<th:block th:if="${v.manual() == null or !v.manual().resubmissionAllowed()}"><p th:replace="~{html/fragments :: paragraph(#{email.manualRejected.final})}"></p></th:block>
+<p th:replace="~{html/fragments :: paragraph(#{email.manual.notConfirmed})}"></p>
+<table th:replace="~{html/fragments :: button(${v.trackUrl()}, #{email.track.button})}"></table>
+</th:block>
+</body>
+</html>

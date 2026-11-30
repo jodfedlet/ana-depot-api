@@ -4,6 +4,7 @@ import com.anadepot.core.customer.repository.AccountIdentityRepository;
 import com.anadepot.core.notification.model.Notification;
 import com.anadepot.core.notification.model.NotificationType;
 import com.anadepot.core.payment.model.PaymentMethod;
+import com.anadepot.core.payment.repository.ManualPaymentRepository;
 import com.anadepot.core.payment.repository.PaymentAttemptRepository;
 import com.anadepot.core.payment.service.CheckoutGateway;
 import com.anadepot.core.payment.service.OnlinePaymentService;
@@ -40,9 +41,11 @@ class NotificationContentAssembler {
 	private final MailProperties mail;
 	private final AccountIdentityRepository accounts;
 	private final StaffRepository staff;
+	private final ManualPaymentRepository manualPayments;
 
 	NotificationContentAssembler(ReservationRepository reservations, PaymentAdminService payments, PaymentAttemptRepository attempts, StoreSettingsService settings,
-			OnlinePaymentService online, MailProperties mail, AccountIdentityRepository accounts, StaffRepository staff) {
+			OnlinePaymentService online, MailProperties mail, AccountIdentityRepository accounts, StaffRepository staff, ManualPaymentRepository manualPayments) {
+		this.manualPayments = manualPayments;
 		this.accounts = accounts;
 		this.staff = staff;
 		this.reservations = reservations;
@@ -98,7 +101,7 @@ class NotificationContentAssembler {
 			throw new MailFailure("payment_not_found", true, null);   // never a receipt for money that is not in the ledger (or was reversed)
 		}
 		EmailView.Attempt attempt = null;
-		if (n.attemptId() != null) {
+		if (n.attemptId() != null && !n.type().isManualPayment()) {
 			var a = attempts.find(n.attemptId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
 			attempt = new EmailView.Attempt(a.amount().currency().name(), EmailFormat.money(a.amount()));
 		}
@@ -109,7 +112,26 @@ class NotificationContentAssembler {
 		var firstName = r.contact().firstName() == null ? "" : r.contact().firstName().strip();
 		var view = new EmailView(locale, r.reference(), firstName, EmailFormat.date(r.createdAt(), locale), lines, totals, balances, pickup, trackUrl, reasonKey(n.type(), r), paymentList, payment,
 				attempt, cardAvailable, pickupOpen, support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
+		if (n.type().isManualPayment()) {
+			view = view.withManual(manualSection(n, r));
+		}
 		return new Assembled(view, r.contact().email());
+	}
+
+	/**
+	 * A MonCash / NatCash message is built from the history EVENT it announces (reason as recorded then) and the payment's own snapshot (method, amount, the number the customer was shown).
+	 * It never depends on the payment's CURRENT state: a rejection is still reported if the customer already sent a new receipt. It never prints a reason where the type does not carry one.
+	 */
+	private EmailView.ManualPayment manualSection(Notification n, Reservation r) {
+		var event = manualPayments.findEvent(n.attemptId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
+		var payment = manualPayments.find(event.manualPaymentId()).filter(p -> p.reservationId().equals(r.id())).orElseThrow(() -> new MailFailure("data_missing", true, null));
+		boolean instructions = n.type() == NotificationType.MANUAL_PAYMENT_INSTRUCTIONS;
+		boolean reason = n.type() == NotificationType.MANUAL_PAYMENT_REJECTED || n.type() == NotificationType.MANUAL_PAYMENT_RESUBMISSION_REQUESTED;
+		if (instructions && payment.status() == com.anadepot.core.payment.model.ManualPaymentStatus.CANCELLED) {
+			throw new MailFailure("state_changed", true, null);   // the reservation ended before the customer could use these instructions
+		}
+		return new EmailView.ManualPayment(methodKey(payment.method()), EmailFormat.money(payment.expected()), instructions ? EmailFormat.phone(payment.recipientPhone()) : null,
+				reason ? event.reason() : null, payment.resubmissionAllowed());
 	}
 
 	/**
@@ -160,7 +182,12 @@ class NotificationContentAssembler {
 	}
 
 	private static String methodKey(PaymentMethod m) {
-		return m == PaymentMethod.STRIPE_CHECKOUT ? "email.method.card" : "email.method.cash";
+		return switch (m) {
+			case STRIPE_CHECKOUT -> "email.method.card";
+			case MONCASH -> "email.method.moncash";
+			case NATCASH -> "email.method.natcash";
+			default -> "email.method.cash";
+		};
 	}
 
 	private static String blankToNull(String s) {

@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * D6 (owner-approved): a ready reservation is held for pickup (the store's setting, else three days), the customer is reminded 24 h before the deadline, and after the deadline the system
+ * A ready reservation is held for pickup (the store's setting, else five days), the customer is reminded 24 h before the deadline, and after the deadline the system
  * expires it: stock is released, the customer is told, money already received stays on the ledger.
  */
 class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
@@ -53,16 +53,17 @@ class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void theDeadlineIsReadyTimePlusTheStoresHoldPeriodOrTheApprovedThreeDays() {
+	void theDeadlineIsReadyTimePlusTheStoresHoldPeriodOrTheDefaultFiveDays() {
+		withHold(null);                                                                        // no store number: the default is five days
 		var product = stockedMattress(20);
 		var before = Instant.now();
 		var ready = reservations.markReady(confirmed(product, 1).id(), staff, null, null);
-		assertThat(ready.expiresAt()).isBetween(before.plus(Duration.ofDays(3)).minusSeconds(5), Instant.now().plus(Duration.ofDays(3)).plusSeconds(5));
+		assertThat(ready.expiresAt()).isBetween(before.plus(Duration.ofDays(5)).minusSeconds(5), Instant.now().plus(Duration.ofDays(5)).plusSeconds(5));
 
-		withHold(5);                                                                           // the store's own number wins
+		withHold(8);                                                                           // the store's own number wins
 		var later = Instant.now();
-		var fiveDays = reservations.markReady(confirmed(product, 1).id(), staff, null, null);
-		assertThat(fiveDays.expiresAt()).isBetween(later.plus(Duration.ofDays(5)).minusSeconds(5), Instant.now().plus(Duration.ofDays(5)).plusSeconds(5));
+		var eightDays = reservations.markReady(confirmed(product, 1).id(), staff, null, null);
+		assertThat(eightDays.expiresAt()).isBetween(later.plus(Duration.ofDays(8)).minusSeconds(5), Instant.now().plus(Duration.ofDays(8)).plusSeconds(5));
 		assertThat(reservationRepository.findById(ready.id()).orElseThrow().expiresAt()).as("an existing reservation keeps its own deadline when the setting changes").isEqualTo(ready.expiresAt());
 		withHold(null);
 		var explicit = Instant.now().plus(Duration.ofHours(7));

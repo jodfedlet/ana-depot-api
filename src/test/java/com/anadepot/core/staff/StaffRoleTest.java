@@ -17,11 +17,24 @@ class StaffRoleTest {
 	}
 
 	@Test
-	void managerHasEverythingExceptSettingsAndTeam() {
+	void administratorRunsOperationsAndTheTeamButCannotLockASignIn() {
+		Set<Permission> expected = EnumSet.allOf(Permission.class);
+		expected.remove(Permission.SECURITY_MANAGE);
+		assertThat(StaffRole.ADMIN.permissions()).isEqualTo(expected);
+		assertThat(StaffRole.ADMIN.allows(Permission.SETTINGS_MANAGE)).isTrue();
+		assertThat(StaffRole.ADMIN.allows(Permission.TEAM_MANAGE)).isTrue();
+		assertThat(StaffRole.ADMIN.allows(Permission.REPORTS_VIEW)).isTrue();
+	}
+
+	@Test
+	void managerHasOperationsButNotTheTeamTheStoreOrAccountSecurity() {
 		Set<Permission> expected = EnumSet.allOf(Permission.class);
 		expected.remove(Permission.SETTINGS_MANAGE);
 		expected.remove(Permission.TEAM_MANAGE);
+		expected.remove(Permission.SECURITY_MANAGE);
 		assertThat(StaffRole.MANAGER.permissions()).isEqualTo(expected);
+		assertThat(StaffRole.MANAGER.allows(Permission.REPORTS_VIEW)).isTrue();
+		assertThat(StaffRole.MANAGER.allows(Permission.CATALOG_MANAGE)).isTrue();
 	}
 
 	@Test
@@ -32,5 +45,8 @@ class StaffRoleTest {
 		assertThat(StaffRole.STAFF.allows(Permission.REPORTS_VIEW)).isFalse();
 		assertThat(StaffRole.STAFF.allows(Permission.INVENTORY_ADJUST)).isFalse();
 		assertThat(StaffRole.STAFF.allows(Permission.CUSTOMERS_EDIT)).isFalse();
+		assertThat(StaffRole.STAFF.allows(Permission.TEAM_MANAGE)).isFalse();
+		assertThat(StaffRole.STAFF.allows(Permission.SETTINGS_MANAGE)).isFalse();
+		assertThat(StaffRole.STAFF.allows(Permission.SECURITY_MANAGE)).isFalse();
 	}
 }

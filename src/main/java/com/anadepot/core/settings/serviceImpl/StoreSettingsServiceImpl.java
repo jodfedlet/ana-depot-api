@@ -1,6 +1,7 @@
 package com.anadepot.core.settings.serviceImpl;
 
 import com.anadepot.core.settings.model.PickupSettings;
+import com.anadepot.core.settings.model.StoreDefaults;
 import com.anadepot.core.settings.repository.PickupSettingsRepository;
 import com.anadepot.core.settings.service.StoreSettingsService;
 import com.anadepot.core.shared.Actor;
@@ -35,7 +36,7 @@ public class StoreSettingsServiceImpl implements StoreSettingsService {
 
 	@Override
 	public PickupSettings getPickup() {
-		return tx.inTransaction(() -> settings.find().orElseGet(PickupSettings::notConfigured));
+		return tx.inTransaction(() -> StoreDefaults.apply(settings.find().orElseGet(PickupSettings::notConfigured)));
 	}
 
 	@Override

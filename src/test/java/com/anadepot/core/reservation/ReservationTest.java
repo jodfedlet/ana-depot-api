@@ -215,4 +215,61 @@ class ReservationTest {
 		assertThatThrownBy(() -> new Contact("A", "B", "+509", "123456", "not-an-email")).isInstanceOf(DomainRuleViolation.class);
 		assertThat(new Contact("A", "B", "+509", "123456", "").email()).isNull();
 	}
+
+	// ---- PREPARING (optional step between CONFIRMED and READY_FOR_PICKUP) --------------------------------------
+
+	@Test
+	void preparingIsAnOptionalStepAndStillHoldsStock() {
+		var r = mixed();
+		r.accept(staff, now);
+		r.startPreparing(staff, now);
+		assertThat(r.status()).isEqualTo(ReservationStatus.PREPARING);
+		assertThat(r.status().isOpen()).isTrue();                    // stock stays held while the store prepares the order
+		assertThat(r.heldQuantities().values()).isNotEmpty();
+		r.markReady(staff, now, now.plusSeconds(3600));
+		assertThat(r.status()).isEqualTo(ReservationStatus.READY_FOR_PICKUP);
+		assertThat(r.history()).extracting(h -> h.to()).containsExactly(ReservationStatus.PENDING_REVIEW, ReservationStatus.CONFIRMED,
+				ReservationStatus.PREPARING, ReservationStatus.READY_FOR_PICKUP);
+	}
+
+	@Test
+	void aConfirmedOrderMayStillGoStraightToReady() {
+		var r = mixed();
+		r.accept(staff, now);
+		r.markReady(staff, now, null);
+		assertThat(r.status()).isEqualTo(ReservationStatus.READY_FOR_PICKUP);
+	}
+
+	@Test
+	void preparingCanOnlyStartFromConfirmed() {
+		var pending = mixed();
+		assertThatThrownBy(() -> pending.startPreparing(staff, now)).isInstanceOf(DomainRuleViolation.class);
+		var ready = readyMixed();
+		assertThatThrownBy(() -> ready.startPreparing(staff, now)).isInstanceOf(DomainRuleViolation.class);
+		var preparing = mixed();
+		preparing.accept(staff, now);
+		preparing.startPreparing(staff, now);
+		assertThatThrownBy(() -> preparing.startPreparing(staff, now)).isInstanceOf(DomainRuleViolation.class);
+	}
+
+	@Test
+	void aPendingOrderCannotBeMarkedReadyAndPreparingBlocksOnlineCustomerCancellation() {
+		assertThatThrownBy(() -> mixed().markReady(staff, now, null)).isInstanceOf(DomainRuleViolation.class);
+		var r = mixed();
+		r.accept(staff, now);
+		assertThat(r.customerMayCancel()).isTrue();
+		r.startPreparing(staff, now);
+		assertThat(r.customerMayCancel()).isFalse();                // D7: online cancellation ends when the store starts preparing
+		r.cancel(staff, now, "Out of stock after count");           // staff may still cancel an open order, with a reason
+		assertThat(r.status()).isEqualTo(ReservationStatus.CANCELLED);
+	}
+
+	@Test
+	void collectionStillNeedsPaymentSettledAfterPreparing() {
+		var r = mixed();
+		r.accept(staff, now);
+		r.startPreparing(staff, now);
+		r.markReady(staff, now, now.plusSeconds(3600));
+		assertThatThrownBy(() -> r.collect(staff, now)).isInstanceOf(DomainRuleViolation.class);
+	}
 }

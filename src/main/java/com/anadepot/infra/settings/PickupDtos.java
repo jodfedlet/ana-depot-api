@@ -31,11 +31,15 @@ final class PickupDtos {
 	 * {@code effectiveHoldPeriodDays}: what is actually applied to a newly ready reservation (the store's number, else the approved default, D6). Read-only: ignored on PUT.
 	 */
 	record PickupSettingsDto(boolean enabled, Map<String, String> unavailableMessage, @Valid LocationDto location, @Valid InstructionsDto instructions,
-			Integer holdPeriodDays, Integer effectiveHoldPeriodDays, Long version, Instant updatedAt, String updatedBy) {
+			Integer holdPeriodDays, Integer effectiveHoldPeriodDays, Long version, Instant updatedAt, String updatedBy, Boolean openingHoursAreDefault) {
 	}
 
-	/** Public view: location and instructions ONLY when pickup is available; otherwise just the status (and the owner's public message when disabled). */
-	record PublicPickupResponse(String status, Map<String, String> unavailableMessage, LocationDto location, InstructionsDto instructions) {
+	/**
+	 * Public view. {@code available} includes the address. {@code not_configured} still includes the store name, hours and instructions
+	 * when they exist, and leaves the address empty until the owner enters one. {@code disabled} is only the public message.
+	 * {@code openingHoursAreDefault} is true when the hours are the built-in proposal, not hours the owner saved.
+	 */
+	record PublicPickupResponse(String status, Map<String, String> unavailableMessage, LocationDto location, InstructionsDto instructions, boolean openingHoursAreDefault) {
 	}
 
 	/** What is frozen on a reservation. */

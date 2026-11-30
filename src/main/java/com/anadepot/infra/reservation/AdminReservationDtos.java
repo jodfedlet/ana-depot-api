@@ -99,7 +99,11 @@ final class AdminReservationDtos {
 				actions.add("ACCEPT");
 				actions.add("REJECT");
 			}
-			case CONFIRMED -> actions.add("MARK_READY");
+			case CONFIRMED -> {
+				actions.add("START_PREPARING");
+				actions.add("MARK_READY");
+			}
+			case PREPARING -> actions.add("MARK_READY");
 			case READY_FOR_PICKUP -> {
 				if (r.paymentStatus() == PaymentStatus.PAID) {
 					actions.add("COLLECT");

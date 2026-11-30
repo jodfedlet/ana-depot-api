@@ -28,6 +28,14 @@ final class EmailFormat {
 		return f.format(m.amount()) + " " + m.currency().name();
 	}
 
+	/** "+509 3712 3456" from the canonical "+50937123456"; anything else is printed as stored. */
+	static String phone(String canonical) {
+		if (canonical != null && canonical.matches("\\+509[0-9]{8}")) {
+			return "+509 " + canonical.substring(4, 8) + " " + canonical.substring(8);
+		}
+		return canonical;
+	}
+
 	static String date(Instant at, String locale) {
 		var d = at.atZone(STORE_ZONE);
 		var months = "ht".equals(locale) ? MONTHS_HT : MONTHS_FR;

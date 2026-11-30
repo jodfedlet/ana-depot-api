@@ -21,7 +21,7 @@ import java.util.UUID;
  */
 public record CustomerReservationView(UUID id, String reference, String status, String paymentStatus, String locale, Instant createdAt, Instant readyAt,
 		Instant expiresAt, Contact contact, List<Line> lines, List<Amount> totals, List<Balance> balances, Map<String, Object> pickup,
-		boolean canCancel, List<Event> events, List<PaymentLine> payments) {
+		boolean canCancel, List<Event> events, List<PaymentLine> payments, ManualPaymentSummary manualPayment) {
 
 	public record Contact(String firstName, String lastName, String dialCode, String phone, String email) {
 
@@ -42,6 +42,10 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 	public record PaymentLine(String currency, String amount, String method, Instant receivedAt, boolean reversed) {
 	}
 
+	/** The MonCash / NatCash payment of this reservation in one line (null for a reservation-only order); the full instructions come from the manual-payment endpoint. */
+	public record ManualPaymentSummary(String method, String status, String amount, String currency) {
+	}
+
 	public record Balance(String currency, String total, String paid, String due) {
 	}
 
@@ -49,7 +53,7 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 			String unitPrice, String pricingKind, Integer tierMinQuantity, String lineTotal) {
 	}
 
-	/** {@code type}: SUBMITTED, ACCEPTED, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED, NOTE. */
+	/** {@code type}: SUBMITTED, ACCEPTED, PREPARING, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED, NOTE. */
 	public record Event(String type, Instant at, String note, String rejectReason, String cancelledBy) {
 	}
 
@@ -66,7 +70,11 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 		var contact = new Contact(r.contact().firstName(), r.contact().lastName(), r.contact().dialCode(), r.contact().phone(), r.contact().email());
 		// D7 (owner-approved): the BACKEND says whether the customer may still cancel online (pending review or confirmed); the screen never guesses
 		return new CustomerReservationView(r.id(), r.reference(), r.status().name(), r.paymentStatus().name(), r.locale(), r.createdAt(), r.readyAt(), r.expiresAt(),
-				contact, lines, totals, balances, Json.readMap(r.pickupSnapshotJson()), r.customerMayCancel(), events(r), List.copyOf(payments));
+				contact, lines, totals, balances, Json.readMap(r.pickupSnapshotJson()), r.customerMayCancel(), events(r), List.copyOf(payments), null);
+	}
+
+	public CustomerReservationView withManualPayment(ManualPaymentSummary summary) {
+		return new CustomerReservationView(id, reference, status, paymentStatus, locale, createdAt, readyAt, expiresAt, contact, lines, totals, balances, pickup, canCancel, events, payments, summary);
 	}
 
 	private static Amount amount(Money m) {
@@ -85,6 +93,7 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 			var type = switch (h.to()) {
 				case PENDING_REVIEW -> "SUBMITTED";
 				case CONFIRMED -> "ACCEPTED";
+				case PREPARING -> "PREPARING";
 				case REJECTED -> "REJECTED";
 				case READY_FOR_PICKUP -> "READY_FOR_PICKUP";
 				case COLLECTED -> "COLLECTED";

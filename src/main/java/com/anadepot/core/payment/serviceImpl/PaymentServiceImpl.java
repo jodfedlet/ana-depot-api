@@ -66,8 +66,8 @@ public class PaymentServiceImpl implements PaymentService {
 	@Override
 	public Payment record(RecordPaymentCommand cmd) {
 		requireKey(cmd.idempotencyKey());
-		if (cmd.method() == PaymentMethod.STRIPE_CHECKOUT) {
-			throw new DomainRuleViolation("method_not_allowed", "Online payments are recorded only from a verified provider confirmation");
+		if (cmd.method() == PaymentMethod.STRIPE_CHECKOUT || cmd.method().isManual()) {
+			throw new DomainRuleViolation("method_not_allowed", "Online payments are recorded only from a verified provider confirmation or a staff verification of the receipt");
 		}
 		var fingerprint = Fingerprint.of(cmd.reservationId(), cmd.amount(), cmd.method(), cmd.receivedAt(), cmd.reference(), cmd.note());
 		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "payment.record", fingerprint, () -> tx.inTransaction(() -> {
@@ -117,6 +117,33 @@ public class PaymentServiceImpl implements PaymentService {
 	}
 
 	@Override
+	public Payment recordVerifiedManualPayment(UUID reservationId, Money amount, PaymentMethod method, String reference, Actor verifier) {
+		if (!method.isManual()) {
+			throw new DomainRuleViolation("method_not_allowed", "Only MonCash and NatCash are verified from a receipt");
+		}
+		return tx.inTransaction(() -> {
+			var reservation = lock(reservationId);
+			var balance = reservation.balances().get(amount.currency());
+			if (balance == null) {
+				throw new DomainRuleViolation("currency_invalid", "This reservation has no " + amount.currency() + " balance");
+			}
+			if (amount.isGreaterThan(balance.due())) {
+				throw new DomainRuleViolation("balance_changed", "The " + amount.currency() + " balance still due (" + balance.due().amount().toPlainString()
+						+ ") is now lower than the verified amount: another payment was recorded. Decide with the customer before confirming.");
+			}
+			var now = clock.instant();
+			var payment = new Payment(UUID.randomUUID(), reservation.id(), amount, method, now, now, verifier == null ? null : verifier.userId(), blankToNull(reference), null);
+			reservation.applyLedger(amount);
+			reservations.save(reservation);
+			payments.savePayment(payment);
+			payments.saveLedgerEntry(new LedgerEntry(UUID.randomUUID(), reservation.id(), payment.id(), LedgerEntryType.PAYMENT_RECEIVED, amount, null, null, now,
+					payment.recordedBy(), correlation.correlationId()));
+			publish(reservation, payment.id(), "payment.recorded", "PAYMENT_RECORDED", verifier, amount, null);
+			return payment;
+		});
+	}
+
+	@Override
 	public Payment reverse(UUID paymentId, String reason, Actor actor, String key) {
 		requireKey(key);
 		if (reason == null || reason.isBlank()) {
@@ -125,6 +152,9 @@ public class PaymentServiceImpl implements PaymentService {
 		var fingerprint = Fingerprint.of(paymentId, reason);
 		return idempotency.run(key, scope(actor), "payment.reverse", fingerprint, () -> tx.inTransaction(() -> {
 			var payment = payments.findPayment(paymentId).orElseThrow(() -> new NotFoundException("Payment", paymentId));
+			if (payment.method().isManual()) {
+				throw new DomainRuleViolation("online_payment_reversal_unsupported", "A MonCash or NatCash payment was verified from a customer receipt: it cannot be reversed here. Correct it with a ledger adjustment (reason mandatory) and reimburse the customer outside the platform.");
+			}
 			if (payment.method() == PaymentMethod.STRIPE_CHECKOUT) {
 				throw new DomainRuleViolation("online_payment_reversal_unsupported", "An online payment cannot be reversed in the ledger: that would not return the money. Refunds need an approved policy.");
 			}

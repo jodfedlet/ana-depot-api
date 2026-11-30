@@ -104,7 +104,7 @@ public class UserSynchronizerImpl implements UserSynchronizer {
 		if (role == null) {
 			return NotificationType.CUSTOMER_WELCOME;
 		}
-		return role == StaffRole.OWNER ? NotificationType.ADMIN_WELCOME : NotificationType.STAFF_WELCOME;
+		return role == StaffRole.OWNER || role == StaffRole.ADMIN ? NotificationType.ADMIN_WELCOME : NotificationType.STAFF_WELCOME;
 	}
 
 	/** The person's language, or the default (French) when they have not chosen one. */

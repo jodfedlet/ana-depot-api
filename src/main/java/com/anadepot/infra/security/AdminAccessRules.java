@@ -25,6 +25,11 @@ final class AdminAccessRules {
 		a.requestMatchers(HttpMethod.POST, A + "/reservations/*/payment-adjustments", A + "/payments/*/reversal").hasAuthority(perm(Permission.PAYMENTS_CORRECT));
 		a.requestMatchers(HttpMethod.GET, A + "/payments", A + "/payments/*").hasAuthority(perm(Permission.REPORTS_VIEW));
 
+		// MonCash / NatCash verification (Owner, Manager): the queue, the receipt and every decision. A counter-staff member can neither see receipts nor decide.
+		a.requestMatchers(A + "/manual-payments", A + "/manual-payments/**").hasAuthority(perm(Permission.PAYMENTS_VERIFY));
+		// the team's in-app notifications: any active member; WHICH alerts they get is filtered by their permissions in the controller
+		a.requestMatchers(A + "/alerts", A + "/alerts/**").hasAuthority(StaffAuthoritiesConverter.STAFF);
+
 		// the member's own recovery codes: any active team member (including a session that got in with a recovery code, who must make a new set)
 		a.requestMatchers(A + "/me/**").hasAuthority(StaffAuthoritiesConverter.STAFF);
 
@@ -36,9 +41,9 @@ final class AdminAccessRules {
 		a.requestMatchers(A + "/products", A + "/products/**", A + "/categories", A + "/categories/**", A + "/catalog/**").hasAuthority(perm(Permission.CATALOG_MANAGE));
 
 		a.requestMatchers(HttpMethod.GET, A + "/customers", A + "/customers/**").hasAuthority(perm(Permission.CUSTOMERS_VIEW));
+		// suspending or reactivating a customer's sign-in account (locks a person out): owner only. Listed before the general customer update so it is not swallowed by it.
+		a.requestMatchers(HttpMethod.PUT, A + "/customers/*/account-status").hasAuthority(perm(Permission.SECURITY_MANAGE));
 		a.requestMatchers(HttpMethod.PUT, A + "/customers/*").hasAuthority(perm(Permission.CUSTOMERS_EDIT));
-		// suspending or reactivating a customer's sign-in account (locks a person out): owner only, stated here instead of left to the default
-		a.requestMatchers(HttpMethod.PUT, A + "/customers/*/account-status").hasAuthority(StaffAuthoritiesConverter.ROLE_PREFIX + "OWNER");
 
 		a.requestMatchers(HttpMethod.GET, A + "/reports/**").hasAuthority(perm(Permission.REPORTS_VIEW));
 

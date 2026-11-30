@@ -1,0 +1,28 @@
+[(#{email.manualRejected.title})]
+[# th:if="${!#strings.isEmpty(v.firstName())}"][(#{email.greeting(${v.firstName()})})][/][# th:if="${#strings.isEmpty(v.firstName())}"][(#{email.greeting.anonymous})][/]
+
+[(#{email.reference.label})] : [(${v.reference()})]
+[(#{email.submitted.on(${v.createdOn()})})]
+[(#{email.manualRejected.intro})]
+
+[# th:if="${v.manual() != null}"][(#{email.manual.method})] : [(#{${v.manual().methodKey()}})]
+[(#{email.manual.amount})] : [(${v.manual().amount()})]
+[# th:if="${!#strings.isEmpty(v.manual().reason())}"][(#{email.manual.reason})] : [(${v.manual().reason()})]
+[/][/]
+[# th:if="${v.manual() != null and v.manual().resubmissionAllowed()}"][(#{email.manualRejected.canResubmit})][/][# th:if="${v.manual() == null or !v.manual().resubmissionAllowed()}"][(#{email.manualRejected.final})][/]
+[(#{email.manual.notConfirmed})]
+
+[(#{email.track.text})]
+[# th:if="${v.trackUrl() != null}"][(${v.trackUrl()})]
+[/]
+[# th:if="${v.support().present()}"]
+[(#{email.support.title})] [(#{email.support.text})]
+[# th:if="${!#strings.isEmpty(v.support().email())}"][(${v.support().email()})]
+[/][# th:if="${!#strings.isEmpty(v.support().phone())}"][(${v.support().phone()})]
+[/][/]
+--
+[(#{email.footer.auto(${v.reference()})})]
+[(#{email.footer.notyou})]
+[# th:if="${v.termsUrl() != null}"][(#{email.footer.terms})] : [(${v.termsUrl()})]
+[/][# th:if="${v.privacyUrl() != null}"][(#{email.footer.privacy})] : [(${v.privacyUrl()})]
+[/]

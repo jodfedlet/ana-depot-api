@@ -137,6 +137,33 @@
   <div style="height:14px;line-height:14px;font-size:14px;" aria-hidden="true">&nbsp;</div>
 </th:block>
 
+<!--/* manualBox(showRecipient, showReason): the MonCash / NatCash payment (method, exact amount, optionally the number to pay and the reason given by the store). Renders nothing without a manual payment in the view. */-->
+<table th:fragment="manualBox(showRecipient, showReason)" th:if="${v.manual() != null}" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;"><tr><td bgcolor="#eaf3f1" style="background:#eaf3f1;border:1px solid #c9ded9;border-radius:6px;padding:14px 16px;">
+  <div style="font-size:13px;color:#55524b;" th:text="#{email.manual.method}">Moyen de paiement</div>
+  <div style="font-size:18px;font-weight:bold;color:#0b3732;margin-bottom:8px;" th:text="#{${v.manual().methodKey()}}">MonCash</div>
+  <div style="font-size:13px;color:#55524b;" th:text="#{email.manual.amount}">Montant à payer</div>
+  <div style="font-size:24px;font-weight:bold;color:#0b3732;" th:text="${v.manual().amount()}">0,00 HTG</div>
+  <th:block th:if="${showRecipient and !#strings.isEmpty(v.manual().recipientPhone())}">
+    <div style="font-size:13px;color:#55524b;margin-top:8px;" th:text="#{email.manual.recipient}">Numéro</div>
+    <div style="font-size:20px;font-weight:bold;letter-spacing:1px;color:#0b3732;" th:text="${v.manual().recipientPhone()}">+509 0000 0000</div>
+  </th:block>
+  <th:block th:if="${showReason and !#strings.isEmpty(v.manual().reason())}">
+    <div style="font-size:13px;color:#55524b;margin-top:8px;" th:text="#{email.manual.reason}">Motif</div>
+    <div style="font-size:16px;color:#1c1b19;" th:text="${v.manual().reason()}">Motif</div>
+  </th:block>
+</td></tr></table>
+
+<!--/* manualSteps(): how to pay outside Ana Dépôt and send the receipt */-->
+<th:block th:fragment="manualSteps" th:if="${v.manual() != null}">
+  <h2 style="margin:6px 0 8px 0;font-size:17px;color:#0b3732;" th:text="#{email.manual.steps.title}">Comment payer</h2>
+  <ol style="margin:0 0 18px 0;padding-left:22px;font-size:15px;line-height:23px;">
+    <li th:text="#{email.manual.step1(#{${v.manual().methodKey()}})}">Ouvrez l’application</li>
+    <li th:text="#{email.manual.step2(${v.manual().amount()}, ${v.manual().recipientPhone()})}">Envoyez le montant</li>
+    <li th:text="#{email.manual.step3}">Capture d’écran</li>
+    <li th:text="#{email.manual.step4}">Envoyez le reçu</li>
+  </ol>
+</th:block>
+
 <!--/* pickup(): the pickup details exactly as snapshotted on the reservation; a clear statement when there are none */-->
 <th:block th:fragment="pickup">
   <h2 style="margin:22px 0 8px 0;font-size:17px;color:#0b3732;" th:text="#{email.section.pickup}">Retrait</h2>

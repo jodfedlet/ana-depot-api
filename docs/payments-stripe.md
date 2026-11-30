@@ -43,7 +43,8 @@ The BACKEND's statement of what can be paid right now; the storefront derives ev
 { "online": { "provider": "STRIPE", "currencies": ["USD"] },      // null unless AVAILABLE (kept for older clients)
   "onlineStatus": "AVAILABLE",                                     // AVAILABLE | DISABLED | TEMPORARILY_UNAVAILABLE
   "atPickup": { "available": true },
-  "summary": "BOTH" }                                              // BOTH | PICKUP_ONLY | NONE
+  "summary": "BOTH",                                              // BOTH | PICKUP_ONLY | NONE
+  "manualMethods": ["MONCASH"] }                                   // names only; absent or empty when MonCash / NatCash are not offered. See payments-manual.md
 ```
 * `onlineStatus`: **AVAILABLE** = switched on AND the connected account can charge at least one configured currency; **DISABLED** = switched off, or on but the account supports none of the configured currencies (never offered because "the code exists"); **TEMPORARILY_UNAVAILABLE** = switched on but the provider could not be asked (eligibility is re-checked after a minute; no currency is offered meanwhile).
 * `atPickup.available`: pickup is enabled and configured, i.e. reservations are open, so paying at pickup works. `summary`: **BOTH** = card + pickup; **PICKUP_ONLY** = card off/unreachable; **NONE** = reservations are closed, so nothing can be paid.

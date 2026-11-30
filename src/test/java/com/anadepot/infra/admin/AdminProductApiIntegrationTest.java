@@ -271,6 +271,15 @@ class AdminProductApiIntegrationTest extends ApiTestSupport {
 		send(MockMvcRequestBuilders.patch(BASE + "/" + onlyFrenchId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[?(@.field=='name.ht')]").isNotEmpty());
 
+		var noSku = product(unique("NOSKU"));
+		noSku.remove("sku");
+		var publishedWithoutSku = create(noSku);
+		assertThat(publishedWithoutSku.get("sku").isNull()).isTrue();
+		var activated = JSON.readTree(send(MockMvcRequestBuilders.patch(BASE + "/" + publishedWithoutSku.get("id").asString() + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		assertThat(activated.get("status").asString()).isEqualTo("ACTIVE");
+		assertThat(activated.get("sku").isNull()).isTrue();
+
 		var noPriceActive = product(unique("NP"), "prices", List.of(price("HTG", "100.00", "active", false)));
 		send(MockMvcRequestBuilders.patch(BASE + "/" + create(noPriceActive).get("id").asString() + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("price_required"));

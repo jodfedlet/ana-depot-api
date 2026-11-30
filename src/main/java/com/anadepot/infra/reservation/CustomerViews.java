@@ -9,9 +9,11 @@ import org.springframework.stereotype.Component;
 public class CustomerViews {
 
 	private final PaymentAdminService payments;
+	private final com.anadepot.core.payment.repository.ManualPaymentRepository manualPayments;
 
-	CustomerViews(PaymentAdminService payments) {
+	CustomerViews(PaymentAdminService payments, com.anadepot.core.payment.repository.ManualPaymentRepository manualPayments) {
 		this.payments = payments;
+		this.manualPayments = manualPayments;
 	}
 
 	public CustomerReservationView detail(Reservation r) {
@@ -19,6 +21,8 @@ public class CustomerViews {
 				.map(v -> new CustomerReservationView.PaymentLine(v.payment().amount().currency().name(), v.payment().amount().amount().toPlainString(), v.payment().method().name(),
 						v.payment().receivedAt(), v.reversed()))
 				.toList();
-		return CustomerReservationView.of(r, lines);
+		var manual = manualPayments.findByReservation(r.id()).map(m -> new CustomerReservationView.ManualPaymentSummary(m.method().name(), m.status().name(),
+				m.expected().amount().toPlainString(), m.expected().currency().name())).orElse(null);
+		return CustomerReservationView.of(r, lines).withManualPayment(manual);
 	}
 }

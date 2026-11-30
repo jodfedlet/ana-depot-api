@@ -46,6 +46,9 @@ class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/v1/reservations", "/api/v1/reservations/lookup", "/api/v1/reservations/cancel").permitAll()
 						// online payment: same ownership proof as lookup (reference + phone, or the owning customer's token); the webhook authenticates by Stripe's signature
 						.requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/payments/checkout-session", "/api/v1/reservations/*/payments/status").permitAll()
+						// MonCash / NatCash: the customer's own payment (ownership = reference + phone, or the signed-in owner, checked in the use case)
+						.requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/status", "/api/v1/reservations/*/manual-payment/receipt",
+								"/api/v1/reservations/*/manual-payment/receipts/*/content").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe").permitAll()
 						// the sign-in provider's user webhook: authenticated by a shared secret header inside the controller (404 when no secret is configured)
 						.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/supabase/auth").permitAll()

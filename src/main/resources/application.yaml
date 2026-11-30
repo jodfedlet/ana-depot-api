@@ -26,6 +26,10 @@ spring:
     locations: classpath:db/migration
   transaction:
     default-timeout: 20s               # every transaction (and so every statement or lock wait inside it) is cancelled by the database after 20 s
+  servlet:
+    multipart:                         # the only multipart endpoint is the customer's MonCash / NatCash receipt (ana.manual-payments.max-receipt-bytes is enforced in the use case)
+      max-file-size: 6MB
+      max-request-size: 7MB
   mvc:
     async:
       request-timeout: 30s
@@ -108,6 +112,7 @@ ana:
       "[account.read]": { max-requests: 120, window: PT1M }
       "[account.write]": { max-requests: 20, window: PT10M }
       "[upload.request]": { max-requests: 30, window: PT1M }
+      "[payment.receipt]": { max-requests: 10, window: PT10M }       # a customer sending receipts (file uploads): a handful per payment is plenty
       "[admin.write]": { max-requests: 240, window: PT1M }
       "[admin.reindex]": { max-requests: 3, window: PT10M }
       "[webhook.receive]": { max-requests: 300, window: PT1M }
@@ -116,7 +121,7 @@ ana:
       "[staff.accept]": { max-requests: 5, window: PT10M }
       "[staff.recovery]": { max-requests: 5, window: PT15M }
   reservation:                                                   # D6 (owner-approved): ready reservations are held for pickup, reminded, then expired
-    default-hold-days: ${ANA_RESERVATION_HOLD_DAYS:3}           # used when the store's pickup settings name no number of days
+    default-hold-days: ${ANA_RESERVATION_HOLD_DAYS:5}           # used when the store's pickup settings name no number of days
     reminder-lead: ${ANA_RESERVATION_REMINDER_LEAD:PT24H}       # the reminder goes out this long before the deadline
     expiry-interval: ${ANA_RESERVATION_EXPIRY_INTERVAL:PT5M}
     expiry-enabled: ${ANA_RESERVATION_EXPIRY_ENABLED:true}
@@ -135,6 +140,9 @@ ana:
     return-base-url: ${ANA_STRIPE_RETURN_BASE_URL:}             # web origin customers return to (https; http only for localhost)
     checkout-expiration-minutes: ${ANA_STRIPE_CHECKOUT_EXPIRATION_MINUTES:30}
     api-base: ${ANA_STRIPE_API_BASE:}                           # only to point a local test double at the SDK; leave empty
+  manual-payments:                                               # MonCash / NatCash receipts (docs/payments-manual.md)
+    receipts-bucket: ${R2_RECEIPTS_BUCKET_NAME:}                 # PRIVATE bucket (same R2 account/credentials, never the public image bucket); empty = no manual payment method can be offered
+    max-receipt-bytes: ${ANA_MANUAL_PAYMENT_MAX_RECEIPT_BYTES:5242880}
   mail:                                                          # customer e-mail (docs/notifications.md); EVERY value comes from the environment, nothing real is committed
     mode: ${ANA_MAIL_MODE:log}                                   # smtp = send | log = development: write .eml files, send nothing (rows end CAPTURED) | disabled = queue and do NOT send
     from-address: ${ANA_MAIL_FROM_ADDRESS:}

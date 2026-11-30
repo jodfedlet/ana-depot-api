@@ -242,7 +242,7 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 				.setParameter("id", customerId).setParameter("status", com.anadepot.core.reservation.model.ReservationStatus.COLLECTED).getResultList()
 				.forEach(row -> collected.put((SupportedCurrency) row[0], Money.of((java.math.BigDecimal) row[1], (SupportedCurrency) row[0])));
 		var open = java.util.List.of(com.anadepot.core.reservation.model.ReservationStatus.PENDING_REVIEW, com.anadepot.core.reservation.model.ReservationStatus.CONFIRMED,
-				com.anadepot.core.reservation.model.ReservationStatus.READY_FOR_PICKUP);
+				com.anadepot.core.reservation.model.ReservationStatus.PREPARING, com.anadepot.core.reservation.model.ReservationStatus.READY_FOR_PICKUP);
 		var due = new java.util.EnumMap<SupportedCurrency, Money>(SupportedCurrency.class);
 		em.createQuery("select t.currency, sum(case when t.totalAmount > t.paidAmount then t.totalAmount - t.paidAmount else 0 end) from ReservationTotalEntity t "
 				+ "where t.reservation.customerId = :id and t.reservation.status in :open group by t.currency", Object[].class).setParameter("id", customerId).setParameter("open", open).getResultList()

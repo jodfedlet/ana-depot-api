@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!--/* manual-payment-instructions: reference, intro, manual payment box, steps, not-confirmed notice, track. Layout, colours and every block live in html/fragments.html. */-->
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.manualInstructions.title}, #{email.manualInstructions.preheader}, ~{::main})}">
+<body>
+<th:block th:fragment="main">
+<th:block th:replace="~{html/fragments :: referenceBox}"></th:block>
+<p th:replace="~{html/fragments :: paragraph(#{email.manualInstructions.intro})}"></p>
+<th:block th:replace="~{html/fragments :: manualBox(true, false)}"></th:block>
+<th:block th:replace="~{html/fragments :: manualSteps}"></th:block>
+<p th:replace="~{html/fragments :: paragraph(#{email.manual.notConfirmed})}"></p>
+<table th:replace="~{html/fragments :: button(${v.trackUrl()}, #{email.track.button})}"></table>
+</th:block>
+</body>
+</html>

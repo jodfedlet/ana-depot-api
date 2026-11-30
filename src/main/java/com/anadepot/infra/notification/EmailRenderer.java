@@ -70,6 +70,7 @@ class EmailRenderer {
 			case RESERVATION_SUBMITTED -> "submitted";
 			case RESERVATION_CONFIRMED -> "confirmed";
 			case RESERVATION_REJECTED -> "rejected";
+			case RESERVATION_PREPARING -> "preparing";
 			case RESERVATION_READY_FOR_PICKUP -> "ready";
 			case RESERVATION_COLLECTED -> "collected";
 			case RESERVATION_CANCELLED -> "cancelled";
@@ -79,6 +80,11 @@ class EmailRenderer {
 			case PAYMENT_RECEIVED -> "paymentReceived";
 			case PAYMENT_FAILED -> "paymentFailed";
 			case CHECKOUT_EXPIRED -> "checkoutExpired";
+			case MANUAL_PAYMENT_INSTRUCTIONS -> "manualInstructions";
+			case MANUAL_PAYMENT_RECEIPT_SUBMITTED -> "manualReceiptSubmitted";
+			case MANUAL_PAYMENT_UNDER_REVIEW -> "manualUnderReview";
+			case MANUAL_PAYMENT_REJECTED -> "manualRejected";
+			case MANUAL_PAYMENT_RESUBMISSION_REQUESTED -> "manualResubmission";
 			case CUSTOMER_WELCOME -> "customerWelcome";
 			case STAFF_WELCOME -> "staffWelcome";
 			case ADMIN_WELCOME -> "adminWelcome";

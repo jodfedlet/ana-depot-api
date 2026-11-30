@@ -11,11 +11,13 @@ import java.util.Optional;
  * service credentials or from the dashboard; {@code user_metadata} (which the person can edit) is never read.
  *
  * <pre>
- *   admin   -> OWNER    (alias: owner)
- *   manager -> MANAGER
- *   staff   -> STAFF
+ *   admin, owner -> OWNER
+ *   manager      -> MANAGER
+ *   staff        -> STAFF
  * </pre>
- * Unknown names are ignored; with several known names the most powerful role wins. Matching is case-insensitive.
+ * The provider's {@code admin} name is the store owner: that person can use the administration immediately, with no store-owner setup and no address hardcoded here.
+ * The local ADMIN role (a delegated administrator who cannot change the owner) is assigned on the team page. It is not a provider role name, so a trusted administrator is never demoted.
+ * Unknown names are ignored; with several known names the most powerful role wins. Matching is case-insensitive. {@code user_metadata} is never read.
  */
 final class IdentityRoles {
 

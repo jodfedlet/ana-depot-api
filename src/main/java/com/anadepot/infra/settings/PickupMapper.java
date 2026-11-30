@@ -4,6 +4,7 @@ import com.anadepot.core.settings.model.DaySchedule;
 import com.anadepot.core.settings.model.PickupInstructions;
 import com.anadepot.core.settings.model.PickupLocation;
 import com.anadepot.core.settings.model.PickupSettings;
+import com.anadepot.core.settings.model.StoreDefaults;
 import com.anadepot.core.shared.LocalizedText;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,7 +44,7 @@ final class PickupMapper {
 
 	static PickupDtos.PickupSettingsDto dto(PickupSettings s, Integer effectiveHoldDays) {
 		return new PickupDtos.PickupSettingsDto(s.enabled(), text(s.unavailableMessage()), dto(s.location()), dto(s.instructions()), s.holdPeriodDays(), effectiveHoldDays, s.version(), s.updatedAt(),
-				s.updatedBy() == null ? null : s.updatedBy().toString());
+				s.updatedBy() == null ? null : s.updatedBy().toString(), StoreDefaults.openingHoursAreDefault(s));
 	}
 
 	static PickupSettings domain(PickupDtos.PickupSettingsDto d) {

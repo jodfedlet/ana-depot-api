@@ -17,7 +17,7 @@ push to main / manual run
 |---|---|
 | Image | `ghcr.io/jodfedlet/ana-depot-api` (owner = the GitHub account that owns the repository, lower-cased by the workflow; it follows the repository if it moves) |
 | `:dev` | the newest publication from `main`. It **moves**. |
-| `:dev-<full commit SHA>` | one commit, never moves. **Point the Container App at this tag**: Azure Container Apps does not create a new revision when the same tag is pushed again, and a SHA tag names exactly what runs and makes rollback a one-line change. |
+| `:dev-<full commit SHA>` | one commit, never moves. The deploy workflow does **not** use this tag. It rolls out `ghcr.io/<owner>/ana-depot-api:<full commit SHA>` (no `dev-` prefix and no `latest`); see [github-actions-dev.md](github-actions-dev.md). |
 | Labels | `org.opencontainers.image.source` (the repository: this links the package to it in GitHub) and `…revision` (the commit) |
 
 ## 2. GitHub settings required
@@ -33,7 +33,7 @@ push to main / manual run
 * Runs the existing test suite first (`./mvnw verify`, the Maven version the repository pins). A failing test publishes nothing.
 * Builds with the project's JDK (25) and Maven wrapper (3.10.0) in a multi-stage Dockerfile; the runtime image is the JRE only.
 * Fails the run if the image runs as root, or if `/app` contains an `.env`, key or certificate file.
-* **Does not scan the image for vulnerabilities, sign it, or deploy it.** The existing [`deploy-dev.yml`](github-actions-dev.md) (Azure Container Registry + Container App) is a separate path and is untouched; both trigger on a push to `main`. Use one of the two for a given Container App.
+* **Does not scan the image for vulnerabilities, sign it, or deploy it.** Deployment is [`deploy-dev.yml`](github-actions-dev.md): that workflow publishes `ghcr.io/<owner>/ana-depot-api:<commit SHA>` and updates `ca-ana-depot-api-dev`. There is no Azure Container Registry in DEV. Both workflows run on a push to `main`. This one also pushes the moving `:dev` tag and does not change Azure. The Container App should run the bare commit SHA from the deploy workflow, not `:dev`.
 
 ## 4. Injecting DEV configuration
 
@@ -65,16 +65,17 @@ The image reads configuration only from environment variables (Spring Boot binds
 # Run by the operator, not by CI. Reads the token without echoing it or leaving it in the shell history.
 read -rs GHCR_PULL_TOKEN
 az containerapp registry set \
-  --name <container-app> --resource-group <resource-group> \
+  --name ca-ana-depot-api-dev --resource-group rg-ana-depot-dev \
   --server ghcr.io --username <github-username> --password "${GHCR_PULL_TOKEN}"
 unset GHCR_PULL_TOKEN
 
-# Then point the app at an immutable tag (a new revision is created):
-az containerapp update --name <container-app> --resource-group <resource-group> \
-  --image ghcr.io/jodfedlet/ana-depot-api:dev-<full-commit-sha>
+# deploy-dev.yml rolls out the bare commit SHA (not :dev and not :dev-<sha>).
+# Use :dev-<sha> only when the image came from publish-image-dev.yml and the deploy workflow has not run.
+az containerapp update --name ca-ana-depot-api-dev --resource-group rg-ana-depot-dev \
+  --image ghcr.io/jodfedlet/ana-depot-api:<full-commit-sha>
 ```
 
-If avoiding a long-lived pull credential matters more than using GHCR, the existing Azure Container Registry path ([`github-actions-dev.md`](github-actions-dev.md)) authenticates with OIDC and a managed identity and has no pull password at all.
+DEV does not use Azure Container Registry (it would be a recurring cost). Publishing still uses the short-lived `GITHUB_TOKEN`. Pulling from the private package uses the read credential above, stored only as a Container App secret. The deploy workflow's resource names, OIDC setup and rollback are in [`github-actions-dev.md`](github-actions-dev.md).
 
 ## 7. Validation
 

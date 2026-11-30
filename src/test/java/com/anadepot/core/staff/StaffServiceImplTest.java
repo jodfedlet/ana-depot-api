@@ -163,8 +163,8 @@ class StaffServiceImplTest {
 		var manager = Actor.staff(UUID.randomUUID());
 		repo.members.put(manager.userId(), new StaffMember(manager.userId(), true, StaffRole.MANAGER, null, clock.now, "manager", null, null));
 		// the manager acts (old token) against the only owner
-		assertThatThrownBy(() -> service.setActive(owner.userId(), false, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("last_active_owner");
-		assertThatThrownBy(() -> service.changeRole(owner.userId(), StaffRole.MANAGER, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("last_active_owner");
+		assertThatThrownBy(() -> service.setActive(owner.userId(), false, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("role_forbidden");
+		assertThatThrownBy(() -> service.changeRole(owner.userId(), StaffRole.MANAGER, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("role_forbidden");
 		assertThat(repo.members.get(owner.userId()).role()).isEqualTo(StaffRole.OWNER);
 		// a second owner makes both allowed
 		service.changeRole(manager.userId(), StaffRole.OWNER, owner);
@@ -189,5 +189,27 @@ class StaffServiceImplTest {
 		assertThatThrownBy(() -> service.changeRole(person, null, owner)).isInstanceOf(FieldValidationException.class);
 		assertThat(service.changeRole(person, StaffRole.MANAGER, owner)).isEqualTo(changed);   // same role: nothing changes, nothing audited twice
 		assertThat(audit.stream().filter(e -> e.action().equals("STAFF_ROLE_CHANGED"))).hasSize(1);
+	}
+
+	@Test
+	void anAdministratorCanRunTheTeamButCannotTouchTheOwnerOrGrantOwnerAuthority() {
+		var admin = Actor.staff(UUID.randomUUID());
+		repo.members.put(admin.userId(), new StaffMember(admin.userId(), true, StaffRole.ADMIN, null, clock.now, "admin", null, null));
+		var person = UUID.randomUUID();
+		service.accept(service.invite("desk", StaffRole.STAFF, admin).code(), Actor.staff(person));
+		assertThat(service.changeRole(person, StaffRole.ADMIN, admin).role()).isEqualTo(StaffRole.ADMIN);
+		assertThatThrownBy(() -> service.invite("second owner", StaffRole.OWNER, admin)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("owner_protected");
+		assertThatThrownBy(() -> service.changeRole(owner.userId(), StaffRole.ADMIN, admin)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("owner_protected");
+		assertThatThrownBy(() -> service.setActive(owner.userId(), false, admin)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("owner_protected");
+		assertThat(repo.members.get(owner.userId()).role()).isEqualTo(StaffRole.OWNER);
+		assertThat(repo.members.get(owner.userId()).active()).isTrue();
+	}
+
+	@Test
+	void aManagerCannotGrantAdministratorAuthority() {
+		var manager = Actor.staff(UUID.randomUUID());
+		repo.members.put(manager.userId(), new StaffMember(manager.userId(), true, StaffRole.MANAGER, null, clock.now, "manager", null, null));
+		assertThatThrownBy(() -> service.invite("promoted", StaffRole.ADMIN, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("role_forbidden");
+		assertThatThrownBy(() -> service.invite("owner", StaffRole.OWNER, manager)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("role_forbidden");
 	}
 }

@@ -24,7 +24,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class AdminAccessMatrixIntegrationTest extends ApiTestSupport {
 
 	private static final Set<StaffRole> ALL = EnumSet.allOf(StaffRole.class);
-	private static final Set<StaffRole> MANAGER_UP = EnumSet.of(StaffRole.OWNER, StaffRole.MANAGER);
+	private static final Set<StaffRole> MANAGER_UP = EnumSet.of(StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER);
+	private static final Set<StaffRole> LEADERSHIP = EnumSet.of(StaffRole.OWNER, StaffRole.ADMIN);
 	private static final Set<StaffRole> OWNER_ONLY = EnumSet.of(StaffRole.OWNER);
 
 	private record Rule(Pattern pattern, Set<StaffRole> roles) {
@@ -37,6 +38,8 @@ class AdminAccessMatrixIntegrationTest extends ApiTestSupport {
 			rule("GET /api/v1/admin/payments(/[^/]+)?", MANAGER_UP),
 			rule("(GET|POST) /api/v1/admin/reservations/[^/]+/(payments|ledger|reconciliation)", ALL),
 			rule("GET /api/v1/admin/payment-attempts", ALL),
+			rule("[A-Z]+ /api/v1/admin/manual-payments(/.*)?", MANAGER_UP),   // MonCash / NatCash verification: Owner and Manager, never counter staff
+			rule("[A-Z]+ /api/v1/admin/alerts(/.*)?", ALL),               // the team's in-app notifications (filtered by permission inside)
 			rule("(GET|POST) /api/v1/admin/me/recovery-codes", ALL),   // a member's own recovery codes
 			rule("[A-Z]+ /api/v1/admin/reservations(/.*)?", ALL),
 			rule("GET /api/v1/admin/inventory(/.*)?", ALL),
@@ -48,8 +51,8 @@ class AdminAccessMatrixIntegrationTest extends ApiTestSupport {
 			rule("GET /api/v1/admin/reports(/.*)?", MANAGER_UP),
 			rule("GET /api/v1/admin/notifications(/.*)?", ALL),
 			rule("POST /api/v1/admin/notifications/[^/]+/retry", MANAGER_UP),
-			rule("[A-Z]+ /api/v1/admin/settings(/.*)?", OWNER_ONLY),
-			rule("[A-Z]+ /api/v1/admin/staff(/.*)?", OWNER_ONLY));
+			rule("[A-Z]+ /api/v1/admin/settings(/.*)?", LEADERSHIP),
+			rule("[A-Z]+ /api/v1/admin/staff(/.*)?", LEADERSHIP));
 
 	private static Rule rule(String regex, Set<StaffRole> roles) {
 		return new Rule(Pattern.compile(regex), roles);

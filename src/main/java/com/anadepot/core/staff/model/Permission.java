@@ -8,6 +8,8 @@ public enum Permission {
 	PAYMENTS_RECORD,
 	/** Reverse or adjust a payment. */
 	PAYMENTS_CORRECT,
+	/** Verify MonCash / NatCash receipts: open them, take them for review, confirm (posts the money to the ledger), reject or ask for a corrected receipt. Owner and Manager only. */
+	PAYMENTS_VERIFY,
 	INVENTORY_VIEW,
 	/** Adjust stock (reason mandatory), create stock positions, change thresholds. */
 	INVENTORY_ADJUST,
@@ -22,5 +24,7 @@ public enum Permission {
 	/** Pickup settings and store settings. */
 	SETTINGS_MANAGE,
 	/** Invite, remove, restore team members and change their role. */
-	TEAM_MANAGE
+	TEAM_MANAGE,
+	/** Lock or unlock a customer's sign-in. Only the owner has this. */
+	SECURITY_MANAGE
 }

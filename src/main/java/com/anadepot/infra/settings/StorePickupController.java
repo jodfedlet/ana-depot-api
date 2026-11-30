@@ -7,8 +7,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Public pickup information. Location and instructions are returned ONLY when pickup is enabled and configured; otherwise just a status
- * ({@code disabled} with the owner's public message, or {@code not_configured}). Nothing is ever invented.
+ * Public pickup information. A fully configured store returns the address. A store that is not ready for reservations still returns the
+ * store name, the hours and the customer instructions (defaults when the owner has not written them). A disabled store returns the same
+ * saved facts plus the owner's message, so customers still see the address; new reservations stay blocked. The address and phone stay empty until the owner enters them.
  */
 @RestController
 @RequestMapping("/api/v1/store/pickup")
@@ -25,10 +26,11 @@ class StorePickupController {
 		var s = settings.getPickup();
 		var status = s.availability();
 		var statusText = status.name().toLowerCase(Locale.ROOT);
+		var hoursDefault = com.anadepot.core.settings.model.StoreDefaults.openingHoursAreDefault(s);
 		return switch (status) {
-			case AVAILABLE -> new PickupDtos.PublicPickupResponse(statusText, null, PickupMapper.dto(s.location()), PickupMapper.dto(s.instructions()));
-			case DISABLED -> new PickupDtos.PublicPickupResponse(statusText, PickupMapper.text(s.unavailableMessage()), null, null);
-			case NOT_CONFIGURED -> new PickupDtos.PublicPickupResponse(statusText, null, null, null);
+			case AVAILABLE -> new PickupDtos.PublicPickupResponse(statusText, null, PickupMapper.dto(s.location()), PickupMapper.dto(s.instructions()), hoursDefault);
+			case DISABLED -> new PickupDtos.PublicPickupResponse(statusText, PickupMapper.text(s.unavailableMessage()), PickupMapper.dto(s.location()), PickupMapper.dto(s.instructions()), hoursDefault);
+			case NOT_CONFIGURED -> new PickupDtos.PublicPickupResponse(statusText, null, PickupMapper.dto(s.location()), PickupMapper.dto(s.instructions()), hoursDefault);
 		};
 	}
 }

@@ -43,8 +43,8 @@ class EmailRenderingTest {
 	void theTwoLanguagesAreReallyDifferentAndNeverLeakIntoEachOther() {
 		var fr = renderer.render(NotificationType.RESERVATION_READY_FOR_PICKUP, view("fr", "Marie", "Chaussure"));
 		var ht = renderer.render(NotificationType.RESERVATION_READY_FOR_PICKUP, view("ht", "Marie", "Chaussure"));
-		assertThat(fr.subject()).isEqualTo("Réservation ANA-K7M2QX prête à retirer");
-		assertThat(ht.subject()).isEqualTo("Rezèvasyon ANA-K7M2QX pare pou pran");
+		assertThat(fr.subject()).isEqualTo("Commande ANA-K7M2QX prête à retirer");
+		assertThat(ht.subject()).isEqualTo("Kòmand ANA-K7M2QX pare pou pran");
 		assertThat(fr.html()).contains("Vos produits sont prêts", "Reste à payer", "Retrait au magasin").doesNotContain("Pwodwi w yo");
 		assertThat(ht.html()).contains("Pwodwi w yo pare", "Sa ki rete pou peye", "Retrè nan magazen an").doesNotContain("Vos produits", "Reste à payer");
 		assertThat(ht.text()).contains("Bonjou Marie,").doesNotContain("Bonjour");
@@ -53,9 +53,9 @@ class EmailRenderingTest {
 	@Test
 	void accentsAndSpecialCharactersSurviveUtf8() {
 		var r = renderer.render(NotificationType.RESERVATION_SUBMITTED, view("ht", "Évelyne", "Chèz bwa « solid »"));
-		assertThat(r.html()).contains("Évelyne", "Chèz bwa « solid »", "Rezèvasyon", "1 500,00 HTG");
+		assertThat(r.html()).contains("Évelyne", "Chèz bwa « solid »", "Kòmand", "1 500,00 HTG");
 		assertThat(r.text()).contains("Évelyne", "Chèz bwa");
-		assertThat(r.subject()).contains("Rezèvasyon");
+		assertThat(r.subject()).contains("Kòmand");
 	}
 
 	@Test
@@ -92,7 +92,7 @@ class EmailRenderingTest {
 				base.payment(), base.attempt(), base.cardAvailable(), base.pickupPayAvailable(), new EmailView.Support(null, null), null, null, base.brandName(), base.expiresOn());
 		var r = renderer.render(NotificationType.RESERVATION_SUBMITTED, none);
 		assertThat(r.html()).contains("Ne vous déplacez pas avant d’avoir reçu le message").doesNotContain("Magasin de test");
-		assertThat(r.html()).doesNotContain("Une question ?").doesNotContain("mailto:").doesNotContain("Conditions de réservation");   // nothing configured: nothing invented
+		assertThat(r.html()).doesNotContain("Une question ?").doesNotContain("mailto:").doesNotContain("Conditions de commande");   // nothing configured: nothing invented
 	}
 
 	@Test
@@ -102,7 +102,7 @@ class EmailRenderingTest {
 				base.payment(), base.attempt(), base.cardAvailable(), base.pickupPayAvailable(), base.support(), null, null, base.brandName(), base.expiresOn());
 		assertThat(renderer.render(NotificationType.RESERVATION_SUBMITTED, view("fr", "Marie", "Chaussure")).html()).contains("href=\"https://shop.example.test/fr/reservations\"");
 		var r = renderer.render(NotificationType.RESERVATION_SUBMITTED, noLink);
-		assertThat(r.html()).doesNotContain("shop.example.test/fr/reservations").contains("Suivre ma réservation");   // the instructions in words remain
+		assertThat(r.html()).doesNotContain("shop.example.test/fr/reservations").contains("Suivre ma commande");   // the instructions in words remain
 		assertThat(r.text()).doesNotContain("http");
 	}
 
@@ -134,7 +134,7 @@ class EmailRenderingTest {
 		var rejected = renderer.render(NotificationType.RESERVATION_REJECTED, view("fr", "Marie", "Chaussure"));
 		assertThat(rejected.html()).contains("Un ou plusieurs produits ne sont plus disponibles.");
 		var cancelled = renderer.render(NotificationType.RESERVATION_CANCELLED, view("fr", "Marie", "Chaussure"));
-		assertThat(cancelled.html()).contains("annulé votre réservation", "contactez le magasin à leur sujet").doesNotContain("remboursé", "remboursement");   // no refund is promised or claimed
+		assertThat(cancelled.html()).contains("annulé votre commande", "contactez le magasin à leur sujet").doesNotContain("remboursé", "remboursement");   // no refund is promised or claimed
 	}
 
 	/** Not an assertion: writes every rendered message to target/email-samples so the real layout can be looked at in a browser (docs/notifications.md, "Local development"). */

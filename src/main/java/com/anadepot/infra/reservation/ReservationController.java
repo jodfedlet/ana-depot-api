@@ -38,8 +38,11 @@ class ReservationController {
 	private final RateLimiter limiter;
 	private final com.anadepot.infra.config.AnaProperties properties;
 	private final CustomerViews views;
+	private final com.anadepot.core.settings.service.OrderTermsService orderTerms;
 
-	ReservationController(ReservationService reservations, RateLimiter limiter, com.anadepot.infra.config.AnaProperties properties, CustomerViews views) {
+	ReservationController(ReservationService reservations, RateLimiter limiter, com.anadepot.infra.config.AnaProperties properties, CustomerViews views,
+			com.anadepot.core.settings.service.OrderTermsService orderTerms) {
+		this.orderTerms = orderTerms;
 		this.views = views;
 		this.reservations = reservations;
 		this.limiter = limiter;
@@ -54,8 +57,10 @@ class ReservationController {
 			throw new DomainRuleViolation("idempotency_key_required", "The Idempotency-Key header is required to create a reservation");
 		}
 		Actors.refuseSuspended(authentication);
-		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey).withTermsVersion(properties.legal().termsVersion());
-		return ResponseEntity.status(HttpStatus.CREATED).body(CustomerReservationView.of(reservations.submit(command)));
+		var terms = orderTerms.current();   // the PUBLISHED terms: the server, not the browser, decides whether acceptance is required
+		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey, terms.published()).withTermsVersion(terms.version())
+				.withTermsAcknowledged(terms.published() || Boolean.TRUE.equals(body.acknowledgedTerms()));
+		return ResponseEntity.status(HttpStatus.CREATED).body(views.detail(reservations.submit(command)));
 	}
 
 	/**

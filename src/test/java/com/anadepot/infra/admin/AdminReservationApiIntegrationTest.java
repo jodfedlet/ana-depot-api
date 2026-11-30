@@ -72,6 +72,40 @@ class AdminReservationApiIntegrationTest extends ApiTestSupport {
 	}
 
 	@Test
+	void preparingIsAnOptionalStepThatKeepsTheStockHeldAndIsAudited() throws Exception {
+		var mattress = stockedMattress(10);
+		var r = reserve(mattress, 3, SupportedCurrency.HTG);
+		var id = r.id().toString();
+		assertThat(act(id, "start-preparing", null, null).status()).isEqualTo(409);             // still pending review
+		act(id, "accept", null, null);
+		assertThat(read(id).get("allowedActions").toString()).contains("START_PREPARING", "MARK_READY");
+		var preparing = act(id, "start-preparing", null, null);
+		assertThat(preparing.status()).isEqualTo(200);
+		assertThat(preparing.json().get("status").asString()).isEqualTo("PREPARING");
+		assertThat(preparing.json().get("allowedActions").toString()).contains("MARK_READY", "CANCEL").doesNotContain("START_PREPARING");
+		assertThat(available(mattress)).isEqualTo(7);                                          // the order still holds its stock
+		assertThat(act(id, "start-preparing", null, null).status()).isEqualTo(409);             // not twice
+		assertThat(act(id, "ready", null, null).status()).isEqualTo(200);
+		pay(r, "75000.00");
+		assertThat(act(id, "collect", null, null).status()).isEqualTo(200);
+		assertThat(inventory.get(mattress.id(), null).onHand()).isEqualTo(7);
+		assertThat(inventory.get(mattress.id(), null).reserved()).isZero();
+		assertThat(audits.findByTargetTypeAndTargetIdOrderByOccurredAtAsc("reservation", id)).extracting(a -> a.getAction())
+				.contains("RESERVATION_ACCEPTED", "RESERVATION_PREPARING", "RESERVATION_READY", "RESERVATION_COLLECTED");
+	}
+
+	@Test
+	void cancellingAnOrderThatIsBeingPreparedReleasesItsStock() throws Exception {
+		var mattress = stockedMattress(10);
+		var id = reserve(mattress, 4, SupportedCurrency.HTG).id().toString();
+		act(id, "accept", null, null);
+		act(id, "start-preparing", null, null);
+		assertThat(available(mattress)).isEqualTo(6);
+		assertThat(act(id, "cancel", Map.of("reason", "Customer called to cancel"), null).status()).isEqualTo(200);
+		assertThat(available(mattress)).isEqualTo(10);
+	}
+
+	@Test
 	void anonymousIs401AndNonStaffIs403OnEveryReservationEndpoint() throws Exception {
 		var id = UUID.randomUUID();
 		var customer = token(UUID.randomUUID());
@@ -79,7 +113,7 @@ class AdminReservationApiIntegrationTest extends ApiTestSupport {
 			int expected = bearer == null ? 401 : 403;
 			get(BASE, bearer).andExpect(status().is(expected));
 			get(BASE + "/" + id, bearer).andExpect(status().is(expected));
-			for (var action : List.of("accept", "reject", "ready", "collect", "cancel", "notes")) {
+			for (var action : List.of("accept", "start-preparing", "reject", "ready", "collect", "cancel", "notes")) {
 				post(BASE + "/" + id + "/" + action, Map.of(), bearer, null).andExpect(status().is(expected));
 			}
 		}

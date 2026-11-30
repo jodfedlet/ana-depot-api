@@ -165,7 +165,7 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		assertThat(mailsOf(r)).hasSize(1);
 		var submitted = lastMailOf(r);
 		assertThat(submitted.to()).isEqualTo("client@example.com");
-		assertThat(submitted.subject()).isEqualTo("Réservation " + r.reference() + " reçue");
+		assertThat(submitted.subject()).isEqualTo("Commande " + r.reference() + " reçue");
 		// both currencies, each total on its own, never added; the quantity and unit of each line; the pickup details exactly as snapshotted
 		assertThat(submitted.html()).contains("25 000,00 HTG", "Magasin Snapshot", "1 rue de l&#39;Essai", "Lundi : 09:00 – 17:00", "Dimanche : Fermé").doesNotContain("180,00 USD");
 		assertThat(submitted.html()).contains(r.reference()).contains("Bonjour Marie,");
@@ -173,24 +173,24 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 
 		reservations.accept(r.id(), staff, null);
 		drain(t0);
-		assertThat(lastMailOf(r).subject()).isEqualTo("Réservation " + r.reference() + " acceptée");
+		assertThat(lastMailOf(r).subject()).isEqualTo("Commande " + r.reference() + " confirmée");
 		assertThat(lastMailOf(r).html()).contains("25 000,00 HTG", "Reste à payer").doesNotContain("180,00 USD");
 
 		reservations.markReady(r.id(), staff, null, null);
 		drain(t0);
 		var ready = lastMailOf(r);
-		assertThat(ready.subject()).isEqualTo("Réservation " + r.reference() + " prête à retirer");
+		assertThat(ready.subject()).isEqualTo("Commande " + r.reference() + " prête à retirer");
 		assertThat(ready.html()).contains("Magasin Snapshot", "Entrez par la porte principale.", "25 000,00 HTG", "Vous payez au magasin lors du retrait.").doesNotContain("180,00 USD");  // no card: Stripe is not enabled in this test
 
 		cash(r, SupportedCurrency.HTG);
 		drain(t0);
 		var receipt = lastMailOf(r);
-		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la réservation " + r.reference());
+		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la commande " + r.reference());
 		assertThat(receipt.html()).contains("25 000,00 HTG", "Espèces au magasin", "Réglé").doesNotContain("180,00 USD", "Carte en ligne");
 		reservations.collect(r.id(), staff, null);
 		drain(t0);
 		var collected = lastMailOf(r);
-		assertThat(collected.subject()).isEqualTo("Réservation " + r.reference() + " retirée");
+		assertThat(collected.subject()).isEqualTo("Commande " + r.reference() + " retirée");
 		assertThat(collected.html()).contains("25 000,00 HTG", "Espèces au magasin").doesNotContain("180,00 USD");
 		assertThat(mailsOf(r)).hasSize(5);   // submitted, confirmed, ready, one receipt, collected
 		assertThat(rowsOf(r)).allMatch(n -> n.status() == NotificationStatus.SENT && n.sentAt() != null && n.attempts() == 1);
@@ -208,7 +208,7 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		payments.recordProviderPayment(r.id(), due, "pi_receipt_test");            // exactly what a verified provider event posts
 		drain(t0);
 		var receipt = lastMailOf(r);
-		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la réservation " + r.reference());
+		assertThat(receipt.subject()).isEqualTo("Paiement reçu pour la commande " + r.reference());
 		assertThat(receipt.html()).contains("180,00\u00a0USD", "Carte en ligne").doesNotContain("Espèces au magasin", "25\u00a0000,00\u00a0HTG");
 		assertThat(receipt.html() + receipt.text()).doesNotContain("pi_receipt_test");                     // no provider reference or card detail is ever mailed
 	}
@@ -238,11 +238,11 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 				assertThat(m.html() + m.text() + m.subject()).doesNotContain("INTERNAL", "secret", "staff-only", "FRAUD", "suspicion");
 			}
 		}
-		assertThat(lastMailOf(rejected).subject()).isEqualTo("Réservation " + rejected.reference() + " non acceptée");
+		assertThat(lastMailOf(rejected).subject()).isEqualTo("Commande " + rejected.reference() + " non confirmée");
 		assertThat(lastMailOf(rejected).html()).contains("Un ou plusieurs produits ne sont plus disponibles.");
-		assertThat(lastMailOf(cancelled).subject()).isEqualTo("Réservation " + cancelled.reference() + " annulée");
+		assertThat(lastMailOf(cancelled).subject()).isEqualTo("Commande " + cancelled.reference() + " annulée");
 		assertThat(lastMailOf(cancelled).html()).contains("Aucun paiement n’est enregistré").doesNotContain("remboursement");
-		assertThat(lastMailOf(expired).subject()).isEqualTo("Réservation " + expired.reference() + " expirée");
+		assertThat(lastMailOf(expired).subject()).isEqualTo("Commande " + expired.reference() + " expirée");
 		assertThat(lastMailOf(expired).html()).contains("a expiré");
 	}
 
@@ -277,8 +277,8 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		var r = submitFor("client@example.com", "ht", "Évelyne", line(mattress, 1, SupportedCurrency.HTG));
 		drain(t0);
 		var m = lastMailOf(r);
-		assertThat(m.subject()).isEqualTo("Rezèvasyon " + r.reference() + " resevwa");
-		assertThat(m.html()).contains("Bonjou Évelyne,", "Nou byen resevwa rezèvasyon w lan", "Magasin Snapshot", "Antre").doesNotContain("Bonjour", "Nous avons bien reçu");
+		assertThat(m.subject()).isEqualTo("Kòmand " + r.reference() + " resevwa");
+		assertThat(m.html()).contains("Bonjou Évelyne,", "Nou byen resevwa kòmand ou a", "Magasin Snapshot", "Antre").doesNotContain("Bonjour", "Nous avons bien reçu");
 		assertThat(m.text()).contains("Nou byen resevwa", "Évelyne");
 	}
 
@@ -385,6 +385,30 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		}
 		assertThat(transport.perNotification.values()).hasSize(24).allMatch(c -> c == 1);
 		assertThat(made).allMatch(r -> row(r, NotificationType.RESERVATION_SUBMITTED).status() == NotificationStatus.SENT);
+	}
+
+	@Test
+	void anOrderBeingPreparedGetsItsOwnMessageInBothLanguages_andNeverOnceItMovedOn() {
+		var fr = submitFor("marie@example.com", "fr", "Marie", line(mattress, 1, SupportedCurrency.HTG));
+		var ht = submitFor("marie@example.com", "ht", "Marie", line(mattress, 1, SupportedCurrency.HTG));
+		for (var r : List.of(fr, ht)) {
+			reservations.accept(r.id(), staff, null);
+			reservations.startPreparing(r.id(), staff, null);
+		}
+		drain(t0);
+		assertThat(lastMailOf(fr).subject()).isEqualTo("Commande " + fr.reference() + " en préparation");
+		assertThat(lastMailOf(fr).html()).contains("Votre commande est en préparation", "prête à retirer").doesNotContain("réservation");
+		assertThat(lastMailOf(ht).subject()).isEqualTo("Kòmand " + ht.reference() + " ap prepare");
+		assertThat(lastMailOf(ht).html()).contains("Kòmand ou a ap prepare").doesNotContain("Votre");
+		// "confirmed" is still true once the order is being prepared: staff moving quickly must not make the customer miss it (regression: the message was dropped as state_changed)
+		assertThat(mailsOf(fr).stream().map(OutgoingMail::subject)).anyMatch(s -> s.contains("confirmée"));
+		// moved on before the message left: the statement would no longer be true, so it is not sent
+		var quick = submitFor("quick@example.com", "fr", "Paul", line(mattress, 1, SupportedCurrency.HTG));
+		reservations.accept(quick.id(), staff, null);
+		reservations.startPreparing(quick.id(), staff, null);
+		reservations.markReady(quick.id(), staff, null, null);
+		drain(t0);
+		assertThat(mailsOf(quick).stream().map(OutgoingMail::subject)).noneMatch(s -> s.contains("en préparation")).anyMatch(s -> s.contains("prête à retirer"));
 	}
 
 	// ---- failures, retry, backoff, dead letter ---------------------------------------------------------------------

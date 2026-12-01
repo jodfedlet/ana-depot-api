@@ -45,6 +45,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(com.anadepot.infra.ratelimit.RateLimitExceededException.class)
 	ResponseEntity<ProblemDetail> rateLimited(com.anadepot.infra.ratelimit.RateLimitExceededException e) {
 		var problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Try again later.");
+		RequestErrorCode.record("rate_limited");
 		problem.setProperty("code", "rate_limited");
 		problem.setProperty("correlationId", MDC.get("correlationId"));
 		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, e.retryAfter().toSeconds()))).body(problem);
@@ -58,6 +59,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(FieldValidationException.class)
 	ResponseEntity<ProblemDetail> fields(FieldValidationException e) {
 		var problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, "The request has invalid fields.");
+		RequestErrorCode.record(e.code());
 		problem.setProperty("code", e.code());
 		problem.setProperty("errors", e.issues().stream().map(i -> java.util.Map.of("field", i.field(), "code", i.code())).toList());
 		problem.setProperty("correlationId", MDC.get("correlationId"));
@@ -95,14 +97,16 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@Override
 	protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
 		if (body instanceof ProblemDetail problem) {
-			problem.setProperty("code", switch (status.value()) {
+			var code = switch (status.value()) {
 				case 400 -> problem.getProperties() != null && problem.getProperties().containsKey("errors") ? "validation_failed" : "bad_request";
 				case 404 -> "not_found";
 				case 405 -> "method_not_allowed";
 				case 406 -> "not_acceptable";
 				case 415 -> "unsupported_media_type";
 				default -> "http_" + status.value();
-			});
+			};
+			RequestErrorCode.record(code);
+			problem.setProperty("code", code);
 			problem.setProperty("correlationId", MDC.get("correlationId"));
 		}
 		return super.handleExceptionInternal(ex, body, headers, status, request);
@@ -115,17 +119,22 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	ResponseEntity<ProblemDetail> integrity(DataIntegrityViolationException e) {
-		log.warn("Data integrity violation", e);
+		log.warn("Data integrity violation correlationId={}", MDC.get("correlationId"), e);
 		return problem(HttpStatus.CONFLICT, "data_conflict", "The request conflicts with existing data.");
 	}
 
+	/**
+	 * Anything nobody anticipated. The CLIENT gets a generic message and the correlation id; the SERVER log gets the full stack trace plus what is needed to find
+	 * the request again (method, path, correlation id - never the query string, headers or body, which can hold tokens and personal data).
+	 */
 	@ExceptionHandler(Exception.class)
-	ResponseEntity<ProblemDetail> unexpected(Exception e) {
-		log.error("Unexpected error", e);
+	ResponseEntity<ProblemDetail> unexpected(Exception e, jakarta.servlet.http.HttpServletRequest request) {
+		log.error("Unexpected error correlationId={} method={} path={} exception={}", MDC.get("correlationId"), request.getMethod(), request.getRequestURI(), e.getClass().getName(), e);
 		return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", "Something went wrong. Quote the correlation id if you contact support.");
 	}
 
 	private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String code, String detail) {
+		RequestErrorCode.record(code);
 		var problem = ProblemDetail.forStatusAndDetail(status, detail);
 		problem.setProperty("code", code);
 		problem.setProperty("correlationId", MDC.get("correlationId"));

@@ -72,7 +72,7 @@ is present, else the client IP (`X-Forwarded-For` is trusted only from `ana.rate
 | Status | When | `code` examples |
 |---|---|---|
 | 400 | malformed JSON / wrong type / bean validation (`errors[{field,code}]`) | `bad_request`, `validation_failed` |
-| 401 | no, invalid or expired token (body has no `correlationId`) | `unauthenticated` |
+| 401 | no, invalid or expired token (the body carries `correlationId`, like every other error) | `unauthenticated` |
 | 403 | valid token, not allowed | `forbidden`, `account_suspended` (a suspended account on anything except `GET /me`), `mfa_required` |
 | 404 | not found (also: another customer's reservation, another staff member's upload, an inactive/draft product) | `not_found`, `reservation_not_found` |
 | 409 | state conflict | `insufficient_stock`, `idempotency_key_reuse`, `concurrent_update`, `invalid_status`, `data_conflict`, `duplicate_sku`, `duplicate_slug`, `inventory_exists`, `already_paid`, `already_reversed`, `payment_required`, `category_has_active_products`, `attribute_in_use`, `option_in_use`, `variant_axis_in_use`, `attribute_type_locked`, `attribute_required_violation`, `variant_in_use`, `product_in_use`, `customer_has_no_account`, `account_is_staff` |

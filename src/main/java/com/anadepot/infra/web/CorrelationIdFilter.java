@@ -18,6 +18,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Gives every request a correlation id: the client's {@code X-Correlation-Id} if it is well formed, else a new one.
  * It is put in the logging context, echoed in the response and copied onto audit and outbox records.
+ *
+ * <p>It also writes the ONE access-log line per request: {@code correlationId, method, path, status, durationMs} and, for a failed request,
+ * the stable error {@code code} (see {@link RequestErrorCode}). 5xx lines are ERROR, slow requests WARN, everything else INFO.
+ * The query string, headers and bodies are never logged (they can carry tokens, phone numbers or references).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -25,6 +29,8 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 
 	public static final String HEADER = "X-Correlation-Id";
 	private static final Logger log = LoggerFactory.getLogger("anadepot.request");
+	/** A request slower than this is logged as a WARNING so slow endpoints stand out without a metrics stack. */
+	static final long SLOW_REQUEST_MS = 2_000;
 
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
@@ -36,8 +42,16 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 		try {
 			chain.doFilter(request, response);
 		} finally {
-			// One line per request. The QUERY STRING is deliberately not logged (it may carry phone numbers or references).
-			log.info("request method={} path={} status={} durationMs={}", request.getMethod(), request.getRequestURI(), response.getStatus(), (System.nanoTime() - started) / 1_000_000);
+			long durationMs = (System.nanoTime() - started) / 1_000_000;
+			int status = response.getStatus();
+			var code = RequestErrorCode.of(request);
+			var line = "request correlationId={} method={} path={} status={} durationMs={}" + (code != null ? " code={}" : "");
+			var args = code != null
+					? new Object[] { id, request.getMethod(), request.getRequestURI(), status, durationMs, code }
+					: new Object[] { id, request.getMethod(), request.getRequestURI(), status, durationMs };
+			if (status >= 500) log.error(line, args);
+			else if (durationMs >= SLOW_REQUEST_MS) log.warn(line + " slow=true", args);
+			else log.info(line, args);
 			MDC.remove(MdcCorrelationContext.MDC_KEY);
 		}
 	}

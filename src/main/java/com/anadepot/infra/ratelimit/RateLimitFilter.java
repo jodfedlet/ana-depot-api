@@ -78,15 +78,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
 		if (operation != null) {
 			var decision = limiter.check(operation, clientKey(request));
 			if (!decision.allowed()) {
+				com.anadepot.infra.web.RequestErrorCode.record(request, "rate_limited");
 				response.setStatus(429);
 				response.setHeader("Retry-After", String.valueOf(Math.max(1, decision.retryAfter().toSeconds())));
 				response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
 				response.setCharacterEncoding("UTF-8");
-				response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Too Many Requests\",\"status\":429,\"code\":\"rate_limited\",\"detail\":\"Too many requests. Try again later.\"}");
+				response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Too Many Requests\",\"status\":429,\"code\":\"rate_limited\",\"detail\":\"Too many requests. Try again later.\"" + correlation(response) + "}");
 				return;
 			}
 		}
 		chain.doFilter(request, response);
+	}
+
+	private static String correlation(HttpServletResponse response) {
+		var id = response.getHeader(com.anadepot.infra.web.CorrelationIdFilter.HEADER);
+		return id == null ? "" : ",\"correlationId\":\"" + id + "\"";
 	}
 
 	private String operationOf(HttpServletRequest request) {

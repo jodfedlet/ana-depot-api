@@ -28,9 +28,10 @@ Flyway creates the schema on startup (`src/main/resources/db/migration`). Hibern
 ### Profiles
 | Profile | Purpose |
 |---|---|
-| (none) | base `application.yaml`: no datasource defaults, so nothing starts against an unintended database |
+| (none) | not supported: set `SPRING_PROFILES_ACTIVE` explicitly (`local`, `dev` or `prod`); `application.yaml` holds the shared settings and has no database URL value |
 | `local` | development: localhost database, small pool, readable logs |
-| `prod` | production: explicit Hikari limits, JSON logs, **refuses to start** when the database URL/user/password or the token issuer is missing |
+| `dev` | hosted development: same start-up guard as `prod`, e-mail off by default |
+| `prod` | production: staff MFA and SMTP on by default, JSON logs, **refuses to start** when the database URL/user/password or the token issuer is missing |
 | `test` | used by the test suite (Testcontainers supply the datasource) |
 
 ### Configuration (environment)

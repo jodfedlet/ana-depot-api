@@ -199,7 +199,7 @@ jobs:
           esac
           docker push "${IMAGE}"
 
-      # Only the image changes. Environment variables, secrets, ingress, scale rules and probes stay as configured in Azure.
+      # The image and the Spring profile (dev) are set here. Other environment variables, secrets, ingress, scale rules and probes stay as configured in Azure.
       - name: Deploy the image to the Container App
         run: |
           set -euo pipefail
@@ -207,6 +207,7 @@ jobs:
             --name "${AZURE_CONTAINER_APP}" \
             --resource-group "${AZURE_RESOURCE_GROUP}" \
             --image "${IMAGE}" \
+            --set-env-vars SPRING_PROFILES_ACTIVE=dev \
             --output none
 
       # The revision is the newest one whose image is this commit (a re-run must not watch an older replica of the same tag).

@@ -57,7 +57,7 @@ Integration tests extend `AbstractIntegrationTest` (one shared PostgreSQL contai
 counts. JWT tests use locally generated keys — they are NOT Supabase integration tests (say so when reporting).
 
 ## Phase rules worth knowing (MVP closure)
-- Staff MFA: `ANA_STAFF_REQUIRE_MFA` defaults to true in `prod`; recovery codes are member-bound SHA-256 hashes, single use, audited; a redeemed code opens THAT session (`session_id`) for `ANA_STAFF_RECOVERY_SESSION_TTL`.
+- Staff MFA: `ANA_STAFF_REQUIRE_MFA` defaults to true in `dev` and `prod`; recovery codes are member-bound SHA-256 hashes, single use, audited; a redeemed code opens THAT session (`session_id`) for `ANA_STAFF_RECOVERY_SESSION_TTL`.
 - Reservations: `markReady` stamps the pickup deadline from `HoldPolicy`; `ReservationExpiryScheduler` reminds and expires; `POST /reservations/cancel` is the customer's own cancellation (pending/confirmed only). A refund done in the Stripe dashboard is only OBSERVED (`charge.refunded`); the ledger is never netted.
 - Notifications: SUPERSEDED / EXPIRED are not failures; important types keep a longer limit and bypass the per-address throttle.
 - Test hygiene: a stale ECJ class in `target/` (IDE) shows up as "Unresolved compilation problem": delete the package under `target/classes` and `target/test-classes`.

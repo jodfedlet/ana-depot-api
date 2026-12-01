@@ -1,14 +1,24 @@
 spring:
   application:
     name: ana-depot-api
-  # The datasource has NO defaults here: the URL, user and password come from SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME /
-  # SPRING_DATASOURCE_PASSWORD (Spring Boot binds them natively) or from the `local` profile. Never commit real values.
+  # Required, no default: RequiredDatasourceConfig stops the start-up, naming the missing variables, before the datasource or Flyway is created.
+  # Profile `local` supplies the URL and user; its password still comes from SPRING_DATASOURCE_PASSWORD.
   datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
       pool-name: ana-depot
       connection-timeout: 5000          # fail fast: a request should not wait on the pool for longer than a user will
       validation-timeout: 3000
       initialization-fail-timeout: 10000 # fail the start-up quickly when the database cannot be reached
+      # One pool per backend instance: total server connections = instances x maximum-pool-size, which must stay well under the database's limit.
+      # `local` and tests use smaller pools. Override without a code change: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE, ..._KEEPALIVE_TIME, ..._MAX_LIFETIME.
+      maximum-pool-size: 10
+      minimum-idle: 2
+      max-lifetime: 1500000             # 25 min: below the idle/lifetime cut-offs of poolers and load balancers, so the pool retires connections itself
+      idle-timeout: 300000
+      keepalive-time: 300000            # a cheap ping on idle connections so a silent network drop is noticed before a user request hits it
       data-source-properties:            # pgjdbc driver properties: every wait on the network is bounded (docs/operations.md, "Timeouts")
         connectTimeout: 5                # seconds to open the TCP connection
         loginTimeout: 10                 # seconds for the whole authentication handshake
@@ -24,6 +34,9 @@ spring:
         jdbc.time_zone: UTC
   flyway:
     locations: classpath:db/migration
+    # Migrations run on the main connection unless SPRING_FLYWAY_URL / _USER / _PASSWORD point Flyway at a direct or session-mode connection
+    # (REQUIRED when the application itself uses a transaction pooler). Keep the same role (it must own the tables, docs/database-providers.md).
+    connect-retries: 3
   transaction:
     default-timeout: 20s               # every transaction (and so every statement or lock wait inside it) is cancelled by the database after 20 s
   servlet:
@@ -55,6 +68,7 @@ management:
         include: health,metrics,prometheus     # /actuator/prometheus is NOT public: see docs/operations.md (private management port)
   endpoint:
     health:
+      show-details: never
       probes:
         enabled: true
       group:
@@ -93,9 +107,9 @@ ana:
   legal:
     terms-version: ${ANA_TERMS_VERSION:}                 # label of the reservation terms in force; the legal TEXT is supplied separately by the business
   security:
-    supabase-url: ${SUPABASE_URL:https://fkffuvmedrqpttqtrxgt.supabase.co}                       # project URL; the issuer defaults to <supabase-url>/auth/v1 when SUPABASE_JWT_ISSUER is empty
-    jwt-issuer: ${SUPABASE_JWT_ISSUER:https://fkffuvmedrqpttqtrxgt.supabase.co/auth/v1}                 # e.g. https://<project-ref>.supabase.co/auth/v1 ; with supabase-url also empty = every token is rejected
-    jwks-uri: ${SUPABASE_JWKS_URL:https://fkffuvmedrqpttqtrxgt.supabase.co/auth/v1/.well-known/jwks.json}                     # optional override of <issuer>/.well-known/jwks.json (private network, proxy)
+    supabase-url: ${SUPABASE_URL:}                       # project URL; the issuer defaults to <supabase-url>/auth/v1 when SUPABASE_JWT_ISSUER is empty
+    jwt-issuer: ${SUPABASE_JWT_ISSUER:}                 # e.g. https://<project-ref>.supabase.co/auth/v1 ; with supabase-url also empty = every token is rejected
+    jwks-uri: ${SUPABASE_JWKS_URL:}                     # optional override of <issuer>/.well-known/jwks.json (private network, proxy)
     jwt-audience: ${SUPABASE_JWT_AUDIENCE:authenticated}
   rate-limit:
     enabled: true

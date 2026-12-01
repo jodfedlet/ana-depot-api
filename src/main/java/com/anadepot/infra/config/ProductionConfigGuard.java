@@ -10,12 +10,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
- * Production fails fast and closed instead of starting half-configured: no database URL, no way to verify tokens, or a database URL that
+ * Hosted environments (dev, prod) fail fast and closed instead of starting half-configured: no database URL, no way to verify tokens, or a database URL that
  * is not PostgreSQL stops the start-up with ONE message naming what is missing (never a value). Warnings (not errors) for choices that are
  * allowed but worth a second look.
  */
 @Component
-@Profile("prod")
+@Profile({"dev", "prod"})
 class ProductionConfigGuard {
 
 	private static final Logger log = LoggerFactory.getLogger(ProductionConfigGuard.class);

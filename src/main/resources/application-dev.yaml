@@ -1,0 +1,7 @@
+# Hosted development environment. Activate with SPRING_PROFILES_ACTIVE=dev. Same start-up guard as prod (ProductionConfigGuard); shared settings are in application.yaml.
+# Required environment: SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD.
+ana:
+  staff:
+    require-mfa: ${ANA_STAFF_REQUIRE_MFA:true}
+  mail:
+    mode: ${ANA_MAIL_MODE:disabled}  # a DEV instance has no SMTP account by default: messages are queued and NOT sent (set smtp plus ANA_MAIL_SMTP_* to send)

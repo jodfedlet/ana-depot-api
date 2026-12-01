@@ -39,7 +39,7 @@ push to main / manual run
 
 The image reads configuration only from environment variables (Spring Boot binds `SPRING_DATASOURCE_URL`, `ANA_CORS_ALLOWED_ORIGINS`, … directly; see [`api.dev.env.template`](api.dev.env.template) for the minimum set and [`../staging/api.staging.env.template`](../staging/api.staging.env.template) for everything). Rules:
 
-* Set `SPRING_PROFILES_ACTIVE=prod`. The profile makes the application **refuse to start** when the database, token verification or a half-configured object store is missing, and turns on staff second-factor and real e-mail unless they are explicitly switched off.
+* Set `SPRING_PROFILES_ACTIVE=dev` (the deploy workflow does it). The profile makes the application **refuse to start** when the database, token verification or a half-configured object store is missing, and turns on staff second-factor and real e-mail unless they are explicitly switched off.
 * Values like `SPRING_DATASOURCE_PASSWORD`, `R2_SECRET_ACCESS_KEY` and `ANA_MAIL_SMTP_PASSWORD` go into the platform's **secret store** and are referenced from the environment (Container Apps: *secrets* + environment variable `secretref:`). The Dockerfile never receives them as build arguments.
 * The service-role key of Supabase is **not used by this application** and must not be configured anywhere.
 

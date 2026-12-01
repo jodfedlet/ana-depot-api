@@ -41,7 +41,7 @@ Checked in this repository, not assumed:
 | Listen port **8080** | `Dockerfile` `EXPOSE 8080`. `SERVER_PORT` defaults to 8080. |
 | `GET /actuator/health/readiness` | `management.endpoint.health.probes.enabled: true` and the `readiness` group (`readinessState`, `db`) in `src/main/resources/application.yaml`. Public: `SecurityConfig` permits `/actuator/health/**`. |
 | `GET /actuator/health/liveness` | same probes switch; the `liveness` group does not include the database. |
-| Answer body | with `SPRING_PROFILES_ACTIVE=prod`, `management.endpoint.health.show-details: never` (`application-prod.yaml`), so a healthy answer is `{"status":"UP"}` and nothing else. |
+| Answer body | with `management.endpoint.health.show-details: never` (`application.yaml`), so a healthy answer is `{"status":"UP"}` and nothing else. |
 | Actuator port | health is on **8080** unless `MANAGEMENT_SERVER_PORT` is set. Setting that variable moves the actuator off the ingress port; the workflow's HTTP check would then see 404. Do not set it on this DEV app. |
 
 Readiness is DOWN when the database is unreachable. Liveness stays UP, so a database outage must not restart the process.
@@ -181,7 +181,7 @@ The workflow then checks three things and stops if any is missing: a `ghcr.io` r
   ```
 
   Without probes, Azure reports health `None`. The workflow still accepts `Running` + `None` and then requires the HTTP readiness check.
-* **Application configuration** comes from Container App secrets and environment variables ([`api.dev.env.template`](api.dev.env.template)): `SPRING_PROFILES_ACTIVE=prod`, `SPRING_DATASOURCE_*` for the Supabase DEV database, Supabase URL / JWT issuer, and the other DEV values. Never from this repository and never from the workflow. The image has no `.env` and runs as uid 10001; the workflow fails the build if that is not true.
+* **Application configuration** comes from Container App secrets and environment variables ([`api.dev.env.template`](api.dev.env.template)): `SPRING_PROFILES_ACTIVE=dev` (set by the deploy workflow), `SPRING_DATASOURCE_USERNAME` / `_PASSWORD` for the Supabase DEV database, Supabase URL / JWT issuer, and the other DEV values. Never from this repository and never from the workflow. The image has no `.env` and runs as uid 10001; the workflow fails the build if that is not true.
 * **No second deployment path.** `az containerapp github-action show -n "$APP" -g "$RG"` must say there is none. Do not use `az containerapp up`, `az containerapp github-action add`, or the portal's Continuous deployment. Those generate their own workflow and credentials.
 
 ## 2. GitHub setup (repository `jodfedlet/ana-depot-api`)
@@ -213,7 +213,7 @@ Protect `main` (pull request and passing checks). Every push to `main` deploys t
 
 1. Sections 1 and 2 are done. `az containerapp show -n ca-ana-depot-api-dev -g rg-ana-depot-dev --query "{location:location,image:properties.template.containers[0].image}"` shows `eastus` and an image the app was created with.
 2. The registry query in section 1.1 shows a `ghcr.io` username and a `passwordSecretRef`.
-3. DEV environment variables and secrets are set on the app (`SPRING_PROFILES_ACTIVE=prod` and the Supabase DEV database). Probes from section 1.5 are set.
+3. DEV environment variables and secrets are set on the app (`SPRING_PROFILES_ACTIVE=dev` and the Supabase DEV database). Probes from section 1.5 are set.
 4. Run the workflow on `main` (push, or *Run workflow* on `main`). The test job must be green. The deploy job then pushes `ghcr.io/jodfedlet/ana-depot-api:<full-sha>` and points the app at that tag.
 5. A run that starts before the app exists fails in **Confirm the Container App exists** and does not create anything. Create the app (section 1.1), then re-run the workflow. Re-running rebuilds and re-tests that same commit.
 

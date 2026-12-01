@@ -42,8 +42,9 @@ const flag = (v) => /^(1|true|yes)$/i.test(v ?? "");
 
 // ---- required values -----------------------------------------------------------------------------------------------------
 for (const k of ["SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD", "SUPABASE_URL", "R2_ACCOUNT_ID", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_PUBLIC_BASE_URL", "ANA_CORS_ALLOWED_ORIGINS", "ANA_TERMS_VERSION"]) need(api, k, "API");
-for (const k of ["NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_TERMS_VERSION", "NEXT_PUBLIC_ASSET_ORIGINS"]) need(web, k, "web");
+for (const k of ["NEXT_PUBLIC_SITE_URL", "API_BASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_ASSET_ORIGINS"]) need(web, k, "web");
 if (!filled(web, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") && !filled(web, "NEXT_PUBLIC_SUPABASE_ANON_KEY")) err("web needs NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or _ANON_KEY)");
+if (filled(web, "NEXT_PUBLIC_API_BASE_URL")) err("remove NEXT_PUBLIC_API_BASE_URL: browser API calls use the same-origin proxy and runtime API_BASE_URL");
 if (api.SPRING_PROFILES_ACTIVE !== "prod") err("API SPRING_PROFILES_ACTIVE must be prod (the production start-up guard refuses an incomplete configuration)");
 
 // ---- database ------------------------------------------------------------------------------------------------------------
@@ -55,13 +56,8 @@ if (filled(api, "SPRING_DATASOURCE_URL")) {
   if (/localhost|127\.0\.0\.1/.test(dbUrl)) err("SPRING_DATASOURCE_URL points at localhost: staging must use the hosted staging project");
 }
 
-// ---- terms version (the one value that must be identical in two repositories) -------------------------------------------------
-if (filled(api, "ANA_TERMS_VERSION") && filled(web, "NEXT_PUBLIC_TERMS_VERSION") && api.ANA_TERMS_VERSION !== web.NEXT_PUBLIC_TERMS_VERSION) {
-  err("terms version mismatch: the API's ANA_TERMS_VERSION and the web's NEXT_PUBLIC_TERMS_VERSION must be IDENTICAL (otherwise every reservation is refused as 'terms_not_acknowledged')");
-}
-
 // ---- URLs and origins ----------------------------------------------------------------------------------------------------
-for (const [env, k] of [[web, "NEXT_PUBLIC_SITE_URL"], [web, "NEXT_PUBLIC_API_BASE_URL"], [web, "NEXT_PUBLIC_SUPABASE_URL"], [api, "SUPABASE_URL"], [api, "R2_PUBLIC_BASE_URL"], [api, "ANA_STRIPE_RETURN_BASE_URL"]]) {
+for (const [env, k] of [[web, "NEXT_PUBLIC_SITE_URL"], [web, "API_BASE_URL"], [web, "NEXT_PUBLIC_SUPABASE_URL"], [api, "SUPABASE_URL"], [api, "R2_PUBLIC_BASE_URL"], [api, "ANA_STRIPE_RETURN_BASE_URL"]]) {
   if (filled(env, k) && !isHttps(env[k])) err(`${k} must be an https:// URL in staging`);
 }
 const site = filled(web, "NEXT_PUBLIC_SITE_URL") ? origin(web.NEXT_PUBLIC_SITE_URL) : null;

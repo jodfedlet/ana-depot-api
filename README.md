@@ -15,11 +15,11 @@ Project layout and the identity cleanup of the original generated skeleton: [doc
 ## Run it locally
 ```bash
 export JAVA_HOME=~/.sdkman/candidates/java/25.0.1-tem
-cp .env.example .env                              # placeholders only; Spring does not read .env: load it into your shell
-$EDITOR .env                                      # at least SPRING_DATASOURCE_PASSWORD
+cp .env.example .env                              # local defaults; Spring does not read .env: load it into your shell
+$EDITOR .env                                      # replace SPRING_DATASOURCE_PASSWORD
 set -a; source .env; set +a
 docker compose up -d postgres                     # compose.yaml refuses to start without SPRING_DATASOURCE_PASSWORD
-SPRING_PROFILES_ACTIVE=local mvn spring-boot:run  # `local` supplies jdbc:postgresql://localhost:5432/ana_depot and the user ana_depot
+mvn spring-boot:run                               # .env.example selects `local`; that profile supplies the local URL and user
 curl localhost:8080/actuator/health
 curl localhost:8080/api/v1/products
 ```
@@ -45,6 +45,8 @@ Flyway creates the schema on startup (`src/main/resources/db/migration`). Hibern
 | `SUPABASE_JWT_AUDIENCE` | default `authenticated` |
 | `ANA_CORS_ALLOWED_ORIGINS` | comma-separated exact origins of the storefront allowed to call the API from a browser (e.g. `https://www.example.com`); empty = none; wildcards refuse to start |
 | `ana.*` (application.yaml) | idempotency retention, outbox batch/backoff/attempts, rate limits per operation, trusted proxies, upload TTL/size/types |
+
+The complete set of explicitly supported environment variables, local defaults, deployment-only settings, and optional integrations is documented in [`.env.example`](.env.example) and the [DEV deployment template](docs/deployment/api.dev.env.template). The API publishes active order terms through `/api/v1/store/policies`; the frontend does not need a matching build variable.
 
 ## Tests
 ```bash

@@ -187,8 +187,10 @@ deny-list keyed by `jti`/session id — not built.
 | `ANA_IDENTITY_SYNC_WEBHOOK_SECRET` | backend, secret, optional | at least 32 characters; the value of the `X-Webhook-Secret` header the Supabase trigger sends; empty = webhook off (404). Role synchronization itself has no variable: it is always on |
 | `ANA_STAFF_REQUIRE_MFA` | backend | `true` = staff need a session with a verified second factor (default `false`; D15) |
 | `ANA_STAFF_INVITATION_DAYS` | backend | validity of a team invitation code (default 7) |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | frontend (public) | the anon key is public by design |
-| `API_BASE_URL` | frontend server only | the frontend's server calls `/me` and the API with the user's access token |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | frontend (public, build time) | Supabase browser client configuration; the publishable key is public by design |
+| `NEXT_PUBLIC_API_BASE_URL` | frontend (public, build time) | Spring Boot API origin used by direct browser requests; it contains no credentials or `/api/v1` suffix |
+| `ANA_CORS_ALLOWED_ORIGINS` | backend | exact storefront origins permitted for browser API requests |
+The frontend calls Spring Boot directly from the browser; the Next.js server has no business API URL or server-side Spring requests. Configure the API CORS allow-list and the storefront's CSP for each build environment.
 The **service-role key is not used by the backend and must never reach a browser**; if a server-side admin operation ever needs it, it is a server-only secret in the deployment secret store.
 Legacy Supabase projects that sign tokens with a shared HS256 secret are **not supported** (they would put a symmetric secret in the backend); use asymmetric signing keys.
 Never commit real values: `.env.example` has placeholders only.

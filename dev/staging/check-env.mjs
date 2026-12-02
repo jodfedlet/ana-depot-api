@@ -37,14 +37,14 @@ const placeholder = (v) => !v || /<[^>]*>/.test(v);
 const filled = (env, k) => !placeholder(env[k]);
 const need = (env, k, label) => { if (!filled(env, k)) err(`${label} ${k} is missing or still a placeholder`); };
 const origin = (v) => { try { const u = new URL(v); return u.origin; } catch { return null; } };
+const isOrigin = (v) => { try { const u = new URL(v); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && u.pathname === "/" && !u.search && !u.hash; } catch { return false; } };
 const isHttps = (v) => { try { return new URL(v).protocol === "https:"; } catch { return false; } };
 const flag = (v) => /^(1|true|yes)$/i.test(v ?? "");
 
 // ---- required values -----------------------------------------------------------------------------------------------------
 for (const k of ["SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD", "SUPABASE_URL", "R2_ACCOUNT_ID", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_PUBLIC_BASE_URL", "ANA_CORS_ALLOWED_ORIGINS", "ANA_TERMS_VERSION"]) need(api, k, "API");
-for (const k of ["NEXT_PUBLIC_SITE_URL", "API_BASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_ASSET_ORIGINS"]) need(web, k, "web");
+for (const k of ["NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_API_BASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_ASSET_ORIGINS"]) need(web, k, "web");
 if (!filled(web, "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") && !filled(web, "NEXT_PUBLIC_SUPABASE_ANON_KEY")) err("web needs NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or _ANON_KEY)");
-if (filled(web, "NEXT_PUBLIC_API_BASE_URL")) err("remove NEXT_PUBLIC_API_BASE_URL: browser API calls use the same-origin proxy and runtime API_BASE_URL");
 if (api.SPRING_PROFILES_ACTIVE !== "prod") err("API SPRING_PROFILES_ACTIVE must be prod (the production start-up guard refuses an incomplete configuration)");
 
 // ---- database ------------------------------------------------------------------------------------------------------------
@@ -57,8 +57,11 @@ if (filled(api, "SPRING_DATASOURCE_URL")) {
 }
 
 // ---- URLs and origins ----------------------------------------------------------------------------------------------------
-for (const [env, k] of [[web, "NEXT_PUBLIC_SITE_URL"], [web, "API_BASE_URL"], [web, "NEXT_PUBLIC_SUPABASE_URL"], [api, "SUPABASE_URL"], [api, "R2_PUBLIC_BASE_URL"], [api, "ANA_STRIPE_RETURN_BASE_URL"]]) {
+for (const [env, k] of [[web, "NEXT_PUBLIC_SITE_URL"], [web, "NEXT_PUBLIC_API_BASE_URL"], [web, "NEXT_PUBLIC_SUPABASE_URL"], [api, "SUPABASE_URL"], [api, "R2_PUBLIC_BASE_URL"], [api, "ANA_STRIPE_RETURN_BASE_URL"]]) {
   if (filled(env, k) && !isHttps(env[k])) err(`${k} must be an https:// URL in staging`);
+}
+if (filled(web, "NEXT_PUBLIC_API_BASE_URL") && !isOrigin(web.NEXT_PUBLIC_API_BASE_URL)) {
+  err("NEXT_PUBLIC_API_BASE_URL must be an HTTPS origin with no credentials, path, query, or fragment");
 }
 const site = filled(web, "NEXT_PUBLIC_SITE_URL") ? origin(web.NEXT_PUBLIC_SITE_URL) : null;
 const cors = (api.ANA_CORS_ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);

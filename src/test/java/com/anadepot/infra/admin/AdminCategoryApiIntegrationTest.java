@@ -27,6 +27,7 @@ class AdminCategoryApiIntegrationTest extends ApiTestSupport {
 
 	static final JsonMapper JSON = JsonMapper.builder().build();
 	@Autowired AuditEventJpaRepository audits;
+	@Autowired com.anadepot.core.catalog.repository.CategoryRepository categoryRows;
 
 	private static Map<String, Object> body(String slug, Object... extra) {
 		var m = new java.util.LinkedHashMap<String, Object>();
@@ -49,6 +50,37 @@ class AdminCategoryApiIntegrationTest extends ApiTestSupport {
 	private JsonNode create(String token, Map<String, Object> body) throws Exception {
 		var res = post("/api/v1/admin/categories", body, token, null).andExpect(status().isCreated()).andReturn();
 		return JSON.readTree(res.getResponse().getContentAsString());
+	}
+
+	@Test
+	void reorderingTakesEveryCategoryExactlyOnce_savesTheNewOrderAndAuditsIt() throws Exception {
+		var staff = newStaffToken();
+		create(staff, body(unique("first")));
+		create(staff, body(unique("second")));
+		var before = categoryRows.allIdsInOrder();
+		var reversed = new ArrayList<>(before);
+		java.util.Collections.reverse(reversed);
+		try {
+			var res = put("/api/v1/admin/categories/order", Map.of("categoryIds", reversed), staff).andExpect(status().isOk()).andReturn();
+			var answered = new ArrayList<UUID>();
+			JSON.readTree(res.getResponse().getContentAsString()).get("items").forEach(c -> answered.add(UUID.fromString(c.get("id").asString())));
+			assertThat(answered).containsExactlyElementsOf(reversed);
+			assertThat(categoryRows.allIdsInOrder()).containsExactlyElementsOf(reversed);
+
+			var missingOne = reversed.subList(1, reversed.size());
+			var twice = new ArrayList<>(reversed);
+			twice.set(1, twice.get(0));
+			var unknown = new ArrayList<>(reversed);
+			unknown.set(0, UUID.randomUUID());
+			for (var wrong : List.of(missingOne, twice, unknown)) {
+				put("/api/v1/admin/categories/order", Map.of("categoryIds", wrong), staff).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("order_incomplete"));
+			}
+			put("/api/v1/admin/categories/order", Map.of(), staff).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].field").value("categoryIds"));
+			assertThat(categoryRows.allIdsInOrder()).as("a refused order changes nothing").containsExactlyElementsOf(reversed);
+			assertThat(audits.findByTargetTypeAndTargetIdOrderByOccurredAtAsc("category", "all")).extracting(e -> e.getAction()).contains("CATEGORIES_REORDERED");
+		} finally {
+			put("/api/v1/admin/categories/order", Map.of("categoryIds", before), staff);
+		}
 	}
 
 	@Test

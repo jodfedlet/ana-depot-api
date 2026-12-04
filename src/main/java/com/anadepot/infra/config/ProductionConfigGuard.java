@@ -84,6 +84,8 @@ class ProductionConfigGuard {
 		var r2 = properties.storage() == null ? null : properties.storage().r2();
 		if (r2 == null || !r2.anySet()) {
 			warnings.add("Cloudflare R2 is not configured: product image uploads are disabled (storage_not_configured)");
+		} else if (properties.upload() != null && (properties.upload().privateBucket() == null || properties.upload().privateBucket().isBlank())) {
+			warnings.add("R2_UPLOADS_BUCKET_NAME is not set: temporary uploads use the private receipts bucket, and are disabled if there is none");
 		}
 		if (properties.rateLimit().trustedProxies() == null || properties.rateLimit().trustedProxies().isEmpty()) {
 			warnings.add("ana.rate-limit.trusted-proxies is empty: every client is rate limited by the address of the proxy if the API runs behind one");

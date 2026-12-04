@@ -24,7 +24,6 @@ class ReceiptFileTest {
 		assertThat(ReceiptFile.of(PNG, "image/png", 1000).extension()).isEqualTo("png");
 		assertThat(ReceiptFile.of(JPEG, "image/jpeg", 1000).extension()).isEqualTo("jpg");
 		assertThat(ReceiptFile.of(JPEG, "image/JPG", 1000).contentType()).isEqualTo("image/jpeg");
-		assertThat(ReceiptFile.of(WEBP, "image/webp", 1000).extension()).isEqualTo("webp");
 		assertThat(ReceiptFile.of(PDF, "application/pdf", 1000).extension()).isEqualTo("pdf");
 		assertThat(ReceiptFile.of(PNG, "image/png", 1000).sha256()).hasSize(64);
 	}
@@ -38,6 +37,16 @@ class ReceiptFileTest {
 		assertThat(problem("<html><script>alert(1)</script>".getBytes(), "text/html", 1000)).isEqualTo("file:unsupported_type");
 		assertThat(problem(PNG, "image/gif", 1000)).isEqualTo("file:unsupported_type");
 		assertThat(problem(PNG, null, 1000)).isEqualTo("file:unsupported_type");
+	}
+
+	@Test
+	void webpIsRefusedByItsContent_whateverItIsDeclaredAs() {
+		assertThat(problem(WEBP, "image/webp", 1000)).isEqualTo("file:unsupported_type");
+		assertThat(problem(WEBP, "image/png", 1000)).isEqualTo("file:unsupported_type");        // renamed to a PNG
+		assertThat(problem(WEBP, "image/jpeg", 1000)).isEqualTo("file:unsupported_type");
+		assertThat(problem(WEBP, "application/pdf", 1000)).isEqualTo("file:unsupported_type");
+		assertThat(problem(PNG, "image/webp", 1000)).isEqualTo("file:unsupported_type");
+		assertThat(ReceiptFile.extensionOf("image/webp")).isEqualTo("webp");                    // receipts stored earlier keep their file name
 	}
 
 	@Test

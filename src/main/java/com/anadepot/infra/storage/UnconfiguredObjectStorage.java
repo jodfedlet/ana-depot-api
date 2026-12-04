@@ -2,22 +2,13 @@ package com.anadepot.infra.storage;
 
 import com.anadepot.core.catalog.repository.ObjectStorage;
 import com.anadepot.core.shared.DomainRuleViolation;
-import java.time.Duration;
 import java.util.Optional;
 
-/**
- * Default storage until a provider adapter exists (Supabase Storage / S3 is planned): every call fails clearly. It is
- * never a fake that pretends an upload happened.
- */
+/** The store used while Cloudflare R2 is not (completely) configured: every call fails clearly. It is never a fake that pretends something was stored. */
 public class UnconfiguredObjectStorage implements ObjectStorage {
 
 	private static DomainRuleViolation unavailable() {
 		return new DomainRuleViolation("storage_not_configured", "Object storage is not configured");
-	}
-
-	@Override
-	public PresignedUpload presignPut(String objectKey, String contentType, long maxBytes, Duration ttl) {
-		throw unavailable();
 	}
 
 	@Override

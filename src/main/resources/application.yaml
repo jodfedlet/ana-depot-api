@@ -40,9 +40,8 @@ spring:
   transaction:
     default-timeout: 20s               # every transaction (and so every statement or lock wait inside it) is cancelled by the database after 20 s
   servlet:
-    multipart:                         # the only multipart endpoint is the customer's MonCash / NatCash receipt (ana.manual-payments.max-receipt-bytes is enforced in the use case)
-      max-file-size: 6MB
-      max-request-size: 7MB
+    multipart:
+      enabled: false                   # no endpoint receives files: uploads go straight to private object storage with a presigned URL (docs/storage-r2.md)
   mvc:
     async:
       request-timeout: 30s
@@ -126,7 +125,8 @@ ana:
       "[account.read]": { max-requests: 120, window: PT1M }
       "[account.write]": { max-requests: 20, window: PT10M }
       "[upload.request]": { max-requests: 30, window: PT1M }
-      "[payment.receipt]": { max-requests: 10, window: PT10M }       # a customer sending receipts (file uploads): a handful per payment is plenty
+      "[payment.receipt]": { max-requests: 10, window: PT10M }       # a customer sending receipts (upload tickets): a handful per payment is plenty
+      "[payment.receipt_complete]": { max-requests: 30, window: PT10M }   # confirming an upload reads the file from storage
       "[admin.write]": { max-requests: 240, window: PT1M }
       "[admin.reindex]": { max-requests: 3, window: PT10M }
       "[webhook.receive]": { max-requests: 300, window: PT1M }
@@ -157,6 +157,7 @@ ana:
   manual-payments:                                               # MonCash / NatCash receipts (docs/payments-manual.md)
     receipts-bucket: ${R2_RECEIPTS_BUCKET_NAME:}                 # PRIVATE bucket (same R2 account/credentials, never the public image bucket); empty = no manual payment method can be offered
     max-receipt-bytes: ${ANA_MANUAL_PAYMENT_MAX_RECEIPT_BYTES:5242880}
+    download-url-ttl: ${ANA_MANUAL_PAYMENT_DOWNLOAD_URL_TTL:60s} # how long the presigned link to a receipt stays valid
   mail:                                                          # customer e-mail (docs/notifications.md); EVERY value comes from the environment, nothing real is committed
     mode: ${ANA_MAIL_MODE:log}                                   # smtp = send | log = development: write .eml files, send nothing (rows end CAPTURED) | disabled = queue and do NOT send
     from-address: ${ANA_MAIL_FROM_ADDRESS:}
@@ -196,6 +197,7 @@ ana:
   upload:
     url-ttl: ${R2_PRESIGNED_URL_EXPIRATION_SECONDS:600}s        # how long a presigned upload URL is valid (R2: 1 second to 7 days)
     max-bytes: ${R2_MAX_UPLOAD_SIZE_BYTES:5242880}              # largest accepted image
+    private-bucket: ${R2_UPLOADS_BUCKET_NAME:}                  # PRIVATE bucket for temporary uploads; empty = the receipts bucket; with neither, uploads are disabled
     abandoned-after: PT1H
     cleanup-interval: PT15M
   storage:

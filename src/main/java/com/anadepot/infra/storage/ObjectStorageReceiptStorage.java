@@ -2,9 +2,10 @@ package com.anadepot.infra.storage;
 
 import com.anadepot.core.payment.repository.ReceiptStorage;
 import com.anadepot.core.shared.DomainRuleViolation;
+import java.time.Duration;
 import java.util.Optional;
 
-/** {@link ReceiptStorage} over an S3-compatible bucket; a null delegate is the fail-closed "not configured" store. Only put / read / delete are exposed: no public URL, no presigned GET. */
+/** {@link ReceiptStorage} over a PRIVATE S3-compatible bucket; a null delegate is the fail-closed "not configured" store. No public URL: only short-lived presigned downloads. */
 public class ObjectStorageReceiptStorage implements ReceiptStorage, AutoCloseable {
 
 	private final R2ObjectStorage delegate;
@@ -24,8 +25,9 @@ public class ObjectStorageReceiptStorage implements ReceiptStorage, AutoCloseabl
 	}
 
 	@Override
-	public Optional<byte[]> read(String objectKey) {
-		return require().read(objectKey);
+	public Optional<PresignedDownload> presignDownload(String objectKey, String contentType, String fileName, Duration ttl) {
+		var store = require();
+		return store.inspect(objectKey, 1).map(found -> store.presignGet(objectKey, contentType, fileName, ttl));
 	}
 
 	@Override

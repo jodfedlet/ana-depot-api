@@ -22,7 +22,7 @@ import org.springframework.test.context.TestPropertySource;
 class UploadCleanupIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired UploadService uploads;
-	@Autowired UploadLifecycleIntegrationTest.FakeObjectStorage storage;
+	@Autowired UploadLifecycleIntegrationTest.FakeStagingStorage staging;
 	@Autowired UploadIntentJpaRepository intentJpa;
 
 	@Test
@@ -31,7 +31,7 @@ class UploadCleanupIntegrationTest extends AbstractIntegrationTest {
 		catalog.saveCategory(category);
 		var p = catalog.saveProduct(product(category.id(), ProductStatus.ACTIVE, price(htg("10.00"), null, 1)), staff);
 		var ticket = uploads.requestProductImage(p.id(), "image/png", 100, staff, key());
-		storage.clientUploads(ticket.intent().objectKey(), "image/png", UploadLifecycleIntegrationTest.PNG, 100);
+		staging.clientUploads(ticket.intent().objectKey(), "image/png", UploadLifecycleIntegrationTest.PNG, 100);
 		Thread.sleep(20);
 
 		assertThatThrownBy(() -> uploads.completeProductImage(ticket.intent().id(), staff)).extracting("code").isEqualTo("upload_expired");
@@ -39,7 +39,7 @@ class UploadCleanupIntegrationTest extends AbstractIntegrationTest {
 		int first = uploads.expireAbandoned();
 		assertThat(first).isGreaterThanOrEqualTo(1);
 		assertThat(intentJpa.findById(ticket.intent().id()).orElseThrow().status).isEqualTo(UploadStatus.EXPIRED);
-		assertThat(storage.objects).doesNotContainKey(ticket.intent().objectKey());            // the orphaned object is removed
+		assertThat(staging.objects.objects).doesNotContainKey(ticket.intent().objectKey());            // the orphaned object is removed
 		assertThat(uploads.expireAbandoned()).isZero();                                        // running it again changes nothing
 		assertThat(catalog.getProduct(p.id()).images()).isEmpty();
 	}

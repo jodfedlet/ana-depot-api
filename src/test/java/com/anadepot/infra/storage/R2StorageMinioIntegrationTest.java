@@ -157,6 +157,47 @@ class R2StorageMinioIntegrationTest {
 	}
 
 	@Test
+	void aPresignedDownloadServesOnePrivateObjectWithTheSignedHeaders_andNothingWorksWithoutTheSignature() throws Exception {
+		var key = key();
+		var otherKey = key();
+		storage.put(key, JPEG, "image/jpeg");
+		storage.put(otherKey, PNG, "image/png");
+		var link = storage.presignGet(key, "image/jpeg", "receipt.jpg", Duration.ofMinutes(1));
+
+		var response = HTTP.send(HttpRequest.newBuilder(URI.create(link.url())).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.body()).isEqualTo(JPEG);
+		assertThat(response.headers().firstValue("content-type")).contains("image/jpeg");
+		assertThat(response.headers().firstValue("cache-control")).contains("no-store");
+		assertThat(response.headers().firstValue("content-disposition")).contains("inline; filename=\"receipt.jpg\"");
+		assertThat(get(link.url().replaceAll("\\?.*", ""))).as("private without the signature").isIn(401, 403);
+		assertThat(get(link.url().replace(key, otherKey))).as("the signature covers one key").isEqualTo(403);
+		assertThat(put(link.url(), "image/jpeg", JPEG).statusCode()).as("a download link cannot write").isEqualTo(403);
+	}
+
+	@Test
+	void anExpiredDownloadLinkIsRefused() throws Exception {
+		var key = key();
+		storage.put(key, JPEG, "image/jpeg");
+		var link = storage.presignGet(key, "image/jpeg", "receipt.jpg", Duration.ofSeconds(1));
+		Thread.sleep(2500);
+		assertThat(get(link.url())).isEqualTo(403);
+	}
+
+	@Test
+	void theReceiptStoreIssuesNoLinkForAnObjectThatDoesNotExist() {
+		var receipts = new ObjectStorageReceiptStorage(storage);
+		assertThat(receipts.presignDownload(key(), "image/jpeg", "receipt.jpg", Duration.ofMinutes(1))).isEmpty();
+		var key = key();
+		receipts.put(key, JPEG, "image/jpeg");
+		assertThat(receipts.presignDownload(key, "image/jpeg", "receipt.jpg", Duration.ofMinutes(1))).get().asString().doesNotContain("X-Amz");   // never printable by accident
+	}
+
+	private static int get(String url) throws IOException, InterruptedException {
+		return HTTP.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+	}
+
+	@Test
 	void anUnreachableStoreIsStorageUnavailableNotAStackTrace() {
 		try (var down = new R2ObjectStorage("http://127.0.0.1:1", "auto", "b", "k", "s", "http://127.0.0.1:1/b", true)) {
 			assertThatThrownBy(() -> down.inspect("x.jpg", 4)).isInstanceOf(DomainRuleViolation.class).extracting(e -> ((DomainRuleViolation) e).code()).isEqualTo("storage_unavailable");

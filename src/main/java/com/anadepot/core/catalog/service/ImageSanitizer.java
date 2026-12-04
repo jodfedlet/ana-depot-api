@@ -1,21 +1,21 @@
 package com.anadepot.core.catalog.service;
 
 /**
- * Turns an uploaded product image into the only bytes the store will keep: decoded, within the size limits, re-encoded
- * without camera metadata. The original object is replaced. A problem code means the upload must be rejected.
+ * Turns an uploaded product image into the only bytes the store will publish: decoded, within the size limits, re-encoded without camera metadata. It stores nothing.
+ * A problem code means the upload must be rejected.
  */
 public interface ImageSanitizer {
 
-	Result sanitize(String objectKey, long maxBytes);
+	Result sanitize(byte[] original, long maxBytes);
 
-	record Result(String problem, long size, String contentType) {
+	record Result(String problem, byte[] body, String contentType) {
 
-		public static Result ok(long size, String contentType) {
-			return new Result(null, size, contentType);
+		public static Result ok(byte[] body, String contentType) {
+			return new Result(null, body, contentType);
 		}
 
 		public static Result reject(String problem) {
-			return new Result(problem, 0, null);
+			return new Result(problem, null, null);
 		}
 
 		public boolean ok() {

@@ -36,6 +36,7 @@ class UploadIntentRepositoryAdapter implements UploadIntentRepository {
 		e.verifiedContentType = i.verifiedContentType();
 		e.createdAt = i.createdAt();
 		e.completedAt = i.completedAt();
+		e.publishedKey = i.publishedKey();
 		return toDomain(jpa.saveAndFlush(e));
 	}
 
@@ -54,8 +55,18 @@ class UploadIntentRepositoryAdapter implements UploadIntentRepository {
 		return jpa.findByStatusAndExpiresAtBefore(UploadStatus.REQUESTED, cutoff).stream().map(UploadIntentRepositoryAdapter::toDomain).toList();
 	}
 
+	@Override
+	public List<UploadIntent> findUndeletedTemporaries(Instant cutoff) {
+		return jpa.findByStatusNotAndTemporaryDeletedAtIsNullAndExpiresAtBefore(UploadStatus.REQUESTED, cutoff).stream().map(UploadIntentRepositoryAdapter::toDomain).toList();
+	}
+
+	@Override
+	public void markTemporaryDeleted(UUID id, Instant at) {
+		jpa.findById(id).ifPresent(e -> e.temporaryDeletedAt = at);
+	}
+
 	private static UploadIntent toDomain(UploadIntentEntity e) {
 		return new UploadIntent(e.id, e.resourceId, e.objectKey, e.declaredContentType, e.maxBytes, e.status, e.expiresAt, e.requestedBy, e.verifiedSize,
-				e.verifiedContentType, e.createdAt, e.completedAt);
+				e.verifiedContentType, e.createdAt, e.completedAt, e.publishedKey);
 	}
 }

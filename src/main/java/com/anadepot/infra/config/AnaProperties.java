@@ -61,11 +61,12 @@ public record AnaProperties(
 
 	/**
 	 * Image upload policy. {@code urlTtl} is how long the presigned PUT URL stays valid (environment {@code R2_PRESIGNED_URL_EXPIRATION_SECONDS}; Cloudflare R2 allows 1 s to 7 days),
-	 * {@code maxBytes} the largest accepted image ({@code R2_MAX_UPLOAD_SIZE_BYTES}). {@code cleanupInterval}: how often abandoned uploads are expired and their objects deleted.
+	 * {@code maxBytes} the largest accepted image ({@code R2_MAX_UPLOAD_SIZE_BYTES}). {@code cleanupInterval}: how often abandoned uploads are expired and their temporary objects deleted.
+	 * {@code privateBucket} ({@code R2_UPLOADS_BUCKET_NAME}): the PRIVATE bucket temporary uploads go to; the receipts bucket if unset; with neither, uploads are disabled.
 	 */
 	public record Upload(@DefaultValue("PT10M") Duration urlTtl, @DefaultValue("5242880") long maxBytes,
-			@DefaultValue({"image/jpeg", "image/png", "image/webp"}) List<String> allowedContentTypes,
-			@DefaultValue("PT1H") Duration abandonedAfter, @DefaultValue("PT15M") Duration cleanupInterval) {
+			@DefaultValue({"image/jpeg", "image/png"}) List<String> allowedContentTypes,
+			@DefaultValue("PT1H") Duration abandonedAfter, @DefaultValue("PT15M") Duration cleanupInterval, String privateBucket) {
 	}
 
 	public record Storage(@DefaultValue R2 r2) {

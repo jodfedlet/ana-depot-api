@@ -9,8 +9,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The private receipts bucket. It reuses the R2 account and credentials of the product-image store but ALWAYS a different bucket, and it has no public base URL: nothing in this
- * class (or the {@link ReceiptStorage} port) can produce a link to a receipt. Without the R2 credentials or without {@code ana.manual-payments.receipts-bucket} it stays
+ * The private receipts bucket. It reuses the R2 account and credentials of the product-image store but ALWAYS a different bucket, and it has no public base URL: the only link
+ * to a receipt is a short-lived presigned download issued after an ownership or staff check. Without the R2 credentials or without {@code ana.manual-payments.receipts-bucket} it stays
  * fail-closed: {@code configured()} is false and the administration refuses to enable MonCash / NatCash.
  */
 @Configuration

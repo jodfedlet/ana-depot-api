@@ -5,18 +5,18 @@ import com.anadepot.core.payment.model.ManualPaymentEvent;
 import com.anadepot.core.payment.model.ManualPaymentEventType;
 import com.anadepot.core.payment.model.ManualPaymentReceipt;
 import com.anadepot.core.payment.service.ManualPaymentService;
-import com.anadepot.core.payment.service.ManualPaymentService.ReceiptUpload;
 import com.anadepot.core.payment.service.OnlinePaymentService.ReservationAccess;
 import com.anadepot.core.reservation.model.ReservationStatus;
 import com.anadepot.core.shared.FieldValidationException;
 import com.anadepot.core.shared.FieldValidationException.FieldIssue;
 import com.anadepot.core.shared.NotFoundException;
-import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -24,10 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
  * The customer's side of a MonCash / NatCash payment (docs/payments-manual.md). The customer can read the instructions and the state, send a receipt and look at their own receipt; there
@@ -38,6 +35,16 @@ import org.springframework.web.multipart.MultipartFile;
 class ManualPaymentController {
 
 	record StatusRequest(String phone) {
+	}
+
+	record UploadRequest(String phone, String contentType, Long sizeBytes) {
+	}
+
+	record UploadTarget(String url, String method, Map<String, String> headers, Instant expiresAt) {
+	}
+
+	/** {@code upload} is null when this request repeats one whose upload has already been completed. */
+	record UploadTicketResponse(UUID uploadId, String contentType, long sizeBytes, UploadTarget upload) {
 	}
 
 	record ReceiptView(UUID id, int sequence, String contentType, long sizeBytes, Instant submittedAt, boolean current) {
@@ -71,22 +78,37 @@ class ManualPaymentController {
 		return response(found.get());
 	}
 
-	@PostMapping(path = "/api/v1/reservations/{reference}/manual-payment/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-	ResponseEntity<Response> submit(@PathVariable String reference, @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestPart(value = "file", required = false) MultipartFile file,
-			@RequestParam(value = "phone", required = false) String phone, Authentication authentication) throws IOException {
-		var access = access(reference, phone, authentication);
-		if (file == null || file.isEmpty()) {
-			throw new FieldValidationException(List.of(new FieldIssue("file", "required")));
+	/**
+	 * Sending a receipt is three steps so the file never passes through this server: (1) this ticket (a presigned PUT into PRIVATE temporary storage, key chosen here),
+	 * (2) the browser PUTs the file there, (3) complete: the server checks what really arrived and only then records the receipt.
+	 */
+	@PostMapping("/api/v1/reservations/{reference}/manual-payment/receipt/uploads")
+	ResponseEntity<UploadTicketResponse> requestUpload(@PathVariable String reference, @RequestHeader(value = "Idempotency-Key", required = false) String key,
+			@RequestBody(required = false) UploadRequest body, Authentication authentication) {
+		var access = access(reference, body == null ? null : body.phone(), authentication);
+		var issues = new ArrayList<FieldIssue>();
+		if (body == null || body.contentType() == null || body.contentType().isBlank() || body.sizeBytes() == null) {
+			issues.add(new FieldIssue("file", "required"));
 		}
-		var view = manual.submitReceipt(access, new ReceiptUpload(file.getBytes(), file.getContentType()), key);
+		if (!issues.isEmpty()) {
+			throw new FieldValidationException(issues);
+		}
+		var ticket = manual.requestReceiptUpload(access, body.contentType(), body.sizeBytes(), key);
+		var u = ticket.upload();
+		var target = u == null ? null : new UploadTarget(u.url(), u.method(), u.headers(), u.expiresAt());
+		return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(new UploadTicketResponse(ticket.uploadId(), ticket.contentType(), ticket.sizeBytes(), target));
+	}
+
+	@PostMapping("/api/v1/reservations/{reference}/manual-payment/receipt/uploads/{uploadId}/complete")
+	ResponseEntity<Response> completeUpload(@PathVariable String reference, @PathVariable UUID uploadId, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
+		var view = manual.completeReceiptUpload(access(reference, body == null ? null : body.phone(), authentication), uploadId);
 		return ResponseEntity.status(HttpStatus.CREATED).body(response(view));
 	}
 
-	/** POST so the phone number never appears in a URL. The owner previews their own receipt; the response is never cached. */
-	@PostMapping("/api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content")
-	ResponseEntity<byte[]> content(@PathVariable String reference, @PathVariable UUID receiptId, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
-		var content = manual.receipt(access(reference, body == null ? null : body.phone(), authentication), receiptId);
-		return ReceiptResponses.of(content);
+	/** POST so the phone number never appears in a URL. The owner previews their own receipt through a link that expires quickly; the response is never cached. */
+	@PostMapping("/api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/download-url")
+	ResponseEntity<ReceiptDownload> download(@PathVariable String reference, @PathVariable UUID receiptId, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
+		return ReceiptDownload.response(manual.receipt(access(reference, body == null ? null : body.phone(), authentication), receiptId));
 	}
 
 	private static Response response(ManualPaymentService.CustomerView v) {

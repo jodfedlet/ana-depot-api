@@ -28,6 +28,8 @@ class UploadIntentEntity extends com.anadepot.infra.persistence.InsertOnlyEntity
 	String verifiedContentType;
 	Instant createdAt;
 	Instant completedAt;
+	String publishedKey;
+	Instant temporaryDeletedAt;
 
 	protected UploadIntentEntity() {
 	}

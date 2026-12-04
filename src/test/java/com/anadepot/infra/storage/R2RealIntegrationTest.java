@@ -17,7 +17,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
  * OPT-IN: talks to the REAL Cloudflare R2 bucket named by the environment. Skipped unless {@code R2_TEST_ENABLED=true}. It writes objects under a throwaway prefix
- * ({@code ana-depot-integration-test/<uuid>/}) and deletes them afterwards. Use a bucket and token reserved for tests, never the production bucket.
+ * ({@code ana-depot-integration-test/<uuid>/}) and deletes them afterwards. Use a PRIVATE bucket and token reserved for tests, never a production bucket.
+ * {@code R2_TEST_ORIGIN} (with the bucket's CORS rule for that exact origin) enables the CORS check.
  *
  * <pre>
  * R2_TEST_ENABLED=true R2_ACCOUNT_ID=... R2_BUCKET_NAME=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... [R2_PUBLIC_BASE_URL=https://images.example.com] \
@@ -115,6 +116,55 @@ class R2RealIntegrationTest {
 		var key = key();
 		assertThat(storage.inspect(key, 4)).isEmpty();
 		storage.delete(key);
+	}
+
+	@Test
+	void privateObjectIsReadableOnlyThroughAShortLivedSignedUrl_andDeletionTakesEffect() throws Exception {
+		var key = key();
+		var otherKey = key();
+		var jpeg = R2StorageMinioIntegrationTest.jpeg(2048);
+		assertThat(put(storage.presignPut(key, "image/jpeg", jpeg.length, Duration.ofMinutes(5)).url(), "image/jpeg", jpeg)).isEqualTo(200);
+		var link = storage.presignGet(key, "image/jpeg", "receipt.jpg", Duration.ofMinutes(1));
+		var response = HTTP.send(HttpRequest.newBuilder(URI.create(link.url())).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.body()).isEqualTo(jpeg);
+		assertThat(response.headers().firstValue("content-type")).hasValue("image/jpeg");
+		assertThat(response.headers().firstValue("cache-control")).hasValue("no-store");
+		assertThat(get(link.url().replaceAll("\\?.*", ""))).as("private without the signature").isGreaterThanOrEqualTo(400);
+		assertThat(get(link.url().replace(key, otherKey))).as("the signature covers one key").isEqualTo(403);
+		storage.delete(key);
+		assertThat(storage.inspect(key, 4)).isEmpty();
+		assertThat(get(link.url())).isEqualTo(404);
+	}
+
+	@Test
+	void expiredDownloadUrlIsRefused() throws Exception {
+		var key = key();
+		storage.put(key, R2StorageMinioIntegrationTest.jpeg(1024), "image/jpeg");
+		var link = storage.presignGet(key, "image/jpeg", "receipt.jpg", Duration.ofSeconds(1));
+		Thread.sleep(3000);
+		assertThat(get(link.url())).isGreaterThanOrEqualTo(400);
+	}
+
+	@Test
+	void corsAllowsExactlyTheConfiguredStorefrontOrigin() throws Exception {
+		var origin = System.getenv("R2_TEST_ORIGIN");
+		org.junit.jupiter.api.Assumptions.assumeTrue(origin != null && !origin.isBlank(), "R2_TEST_ORIGIN not set");
+		var url = storage.presignPut(key(), "image/jpeg", 1024, Duration.ofMinutes(5)).url();
+		for (var method : new String[] { "PUT", "GET" }) {
+			assertThat(preflight(url, origin, method)).hasValue(origin);
+		}
+		assertThat(preflight(url, "https://not-the-store.example", "PUT")).isEmpty();
+	}
+
+	private static java.util.Optional<String> preflight(String url, String origin, String method) throws Exception {
+		var request = HttpRequest.newBuilder(URI.create(url)).method("OPTIONS", HttpRequest.BodyPublishers.noBody()).header("Origin", origin)
+				.header("Access-Control-Request-Method", method).header("Access-Control-Request-Headers", "content-type").build();
+		return HTTP.send(request, HttpResponse.BodyHandlers.discarding()).headers().firstValue("access-control-allow-origin");
+	}
+
+	private static int get(String url) throws Exception {
+		return HTTP.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.discarding()).statusCode();
 	}
 
 	@Test

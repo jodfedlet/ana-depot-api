@@ -24,7 +24,7 @@ Accepted examples: `+509 3712 3456`, `00509-3712-3456`, `509 37123456`, `(509) 3
 
 A method is offered only when it is enabled, it has a canonical phone, private receipt storage is configured, and pickup is open. The public `GET /api/v1/store/payment-options` field `manualMethods` is that list (`MONCASH`, `NATCASH`, or empty). The reservation endpoint checks the same rule again. A hidden method cannot be selected by sending it in the body.
 
-Receipt storage is a private bucket (`ana.manual-payments.receipts-bucket` / `R2_RECEIPTS_BUCKET_NAME`) on the same R2 account as product images. It must be a different bucket. There is no public URL and no presigned link. An empty bucket name, or incomplete R2 credentials, keeps every method off (`receipt_storage_not_configured`). JPEG, PNG, WebP and PDF are accepted, up to `ana.manual-payments.max-receipt-bytes` (default 5 MiB). The declared type must match the file bytes.
+Receipt storage is a private bucket (`ana.manual-payments.receipts-bucket` / `R2_RECEIPTS_BUCKET_NAME`) on the same R2 account as product images. It must be a different bucket. There is no public URL; a receipt is read only through a short-lived presigned link issued after the ownership or staff check. Uploads arrive in a private temporary bucket ([storage-r2.md](storage-r2.md)). An empty bucket name, or incomplete R2 credentials, keeps every method off (`receipt_storage_not_configured`). JPEG, PNG and PDF are accepted (WebP is refused by content), up to `ana.manual-payments.max-receipt-bytes` (default 5 MiB). The declared type must match the file bytes.
 
 ## Customer API
 
@@ -34,9 +34,13 @@ Ownership is the reservation lookup rule: reference plus phone, or the signed-in
 
 `POST /api/v1/reservations/{reference}/manual-payment/status` with `{ "phone": "…" }` when the caller is a guest. `payment` is null for reservation only. Otherwise it returns the method, status, exact amount and currency, the snapshotted recipient phone, whether a receipt can be sent, the rejection reason when one was written for the customer, and the history. No staff name is included.
 
-`POST /api/v1/reservations/{reference}/manual-payment/receipt` is multipart (`file`, optional `phone`). Header `Idempotency-Key` is required. `201` moves the payment to `RECEIPT_SUBMITTED`. It does not confirm the payment and does not post money.
+Sending a receipt takes three steps; the file never passes through the API.
 
-`POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` returns the owner's own receipt bytes. The response is not cached and contains no storage path.
+1. `POST /api/v1/reservations/{reference}/manual-payment/receipt/uploads` body `{ "phone", "contentType", "sizeBytes" }`, header `Idempotency-Key` required -> `201` `{ "uploadId", "contentType", "sizeBytes", "upload": { "url", "method", "headers", "expiresAt" } | null }`. Refused when the payment does not take a receipt (`invalid_status`, `receipt_limit_reached`, `reservation_closed`) or the type or size is not allowed (field `file`). `upload` is `null` when the same request names an upload already completed.
+2. The browser `PUT`s the file to `upload.url` with `upload.headers`.
+3. `POST .../manual-payment/receipt/uploads/{uploadId}/complete` body `{ "phone" }` -> `201` with the payment, now `RECEIPT_SUBMITTED`. It does not confirm the payment and does not post money. The bytes that arrived are checked (`file` / `content_mismatch`, `too_large`), the same file cannot be submitted twice (`receipt_duplicate`), and a rejected upload is spent (`upload_not_pending`). `upload_missing` means nothing has arrived yet: send the file and complete again. Repeating a successful completion changes nothing. Another reservation's upload is `404`.
+
+`POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/download-url` body `{ "phone" }` -> `{ "url", "contentType", "expiresAt" }` for the owner's own receipt, valid about a minute. The response is not cached and contains no storage credentials.
 
 ## Administration
 
@@ -49,10 +53,11 @@ Settings (`SETTINGS_MANAGE`, Owner), under store settings in the UI. The old add
 Verification (`PAYMENTS_VERIFY`, Owner and Manager). Counter staff receive `403`.
 
 * `GET /api/v1/admin/manual-payments` filters `status` (comma-separated), `method`, `q` (reference), `requiresAttention`, `reservationId`, `page`, `size`.
-* `GET /awaiting-count`, `GET /{id}`, `GET /{id}/receipts/{receiptId|current}/content`.
+* `GET /awaiting-count`, `GET /{id}`.
+* `POST /{id}/receipts/{receiptId|current}/download-url` -> `{ "url", "contentType", "expiresAt" }`, a short-lived link; every link issued is recorded as `RECEIPT_VIEWED`. No `Idempotency-Key`.
 * `POST /{id}/start-review`, `/confirm` `{ "amount", "currency" }` (must equal the amount due), `/reject` `{ "reason", "allowResubmission" }`, `/request-resubmission` `{ "reason" }`.
 
-Every write requires `Idempotency-Key`. The actor is the verified staff identity, never a field in the body. A reason is required to reject or to ask for another receipt (1 000 characters at most). Confirmation without a current receipt is refused. Confirming twice, or confirming a rejected payment, is refused. The ledger posting and the confirmation commit in one transaction.
+Every decision requires `Idempotency-Key`. The actor is the verified staff identity, never a field in the body. A reason is required to reject or to ask for another receipt (1 000 characters at most). Confirmation without a current receipt is refused. Confirming twice, or confirming a rejected payment, is refused. The ledger posting and the confirmation commit in one transaction.
 
 Confirmation does not replace the reservation review. The reservation stays on its existing path (accept, then ready for pickup). The confirmed amount is the ledger payment, so the balance can be settled. A rejection does not cancel the reservation. Cancelling a reservation does not delete the payment row: an open payment is cancelled, and a payment that already has a receipt or is confirmed is flagged for staff attention.
 

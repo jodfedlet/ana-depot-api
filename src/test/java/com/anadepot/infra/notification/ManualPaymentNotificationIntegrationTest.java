@@ -13,7 +13,6 @@ import com.anadepot.core.payment.model.PaymentMethod;
 import com.anadepot.core.payment.repository.ManualPaymentRepository;
 import com.anadepot.core.payment.service.ManualPaymentAdminService;
 import com.anadepot.core.payment.service.ManualPaymentService;
-import com.anadepot.core.payment.service.ManualPaymentService.ReceiptUpload;
 import com.anadepot.core.payment.service.OnlinePaymentService.ReservationAccess;
 import com.anadepot.core.payment.service.PaymentMethodSettingsService;
 import com.anadepot.core.reservation.model.Contact;
@@ -94,7 +93,15 @@ class ManualPaymentNotificationIntegrationTest extends AbstractIntegrationTest {
 		var bytes = PNG.clone();
 		bytes[8] = (byte) (++seed);
 		bytes[9] = (byte) (seed >> 8);
-		customerSide.submitReceipt(access(r), new ReceiptUpload(bytes, "image/png"), key());
+		var ticket = customerSide.requestReceiptUpload(access(r), "image/png", bytes.length, key());
+		var put = java.net.http.HttpRequest.newBuilder(java.net.URI.create(ticket.upload().url())).PUT(java.net.http.HttpRequest.BodyPublishers.ofByteArray(bytes));
+		ticket.upload().headers().forEach(put::header);
+		try (var http = java.net.http.HttpClient.newHttpClient()) {
+			assertThat(http.send(put.build(), java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+		} catch (java.io.IOException | InterruptedException e) {
+			throw new AssertionError(e);
+		}
+		customerSide.completeReceiptUpload(access(r), ticket.uploadId());
 	}
 
 	UUID paymentOf(Reservation r) {

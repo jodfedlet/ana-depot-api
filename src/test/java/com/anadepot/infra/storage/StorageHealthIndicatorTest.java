@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.anadepot.core.catalog.repository.ObjectStorage;
 import com.anadepot.core.shared.DomainRuleViolation;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -26,7 +25,6 @@ class StorageHealthIndicatorTest {
 	static class Store implements ObjectStorage {
 		final AtomicInteger probes = new AtomicInteger();
 		volatile RuntimeException failure;
-		public PresignedUpload presignPut(String k, String c, long m, Duration t) { throw new UnsupportedOperationException(); }
 		public Optional<StoredObject> inspect(String key, int head) { probes.incrementAndGet(); if (failure != null) throw failure; return Optional.empty(); }
 		public Optional<byte[]> read(String key) { return Optional.empty(); }
 		public void put(String key, byte[] body, String contentType) { throw new UnsupportedOperationException(); }

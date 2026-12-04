@@ -1,10 +1,12 @@
 package com.anadepot.core.payment.service;
 
+import com.anadepot.core.catalog.repository.ObjectStorage;
 import com.anadepot.core.payment.model.ManualPayment;
 import com.anadepot.core.payment.model.ManualPaymentEvent;
 import com.anadepot.core.payment.model.ManualPaymentReceipt;
 import com.anadepot.core.payment.service.OnlinePaymentService.ReservationAccess;
 import com.anadepot.core.reservation.model.Reservation;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,18 +21,34 @@ public interface ManualPaymentService {
 	Optional<CustomerView> view(ReservationAccess access);
 
 	/**
-	 * Stores a receipt in private storage and moves the payment to RECEIPT_SUBMITTED. Requires an idempotency key. Refused unless the payment is awaiting a receipt, a corrected
-	 * receipt was requested, or a rejection allowed resubmission, and the reservation is still open.
+	 * Step 1 of sending a receipt: authorizes ONE direct upload to temporary private storage. Requires an idempotency key. Refused unless the payment is awaiting a receipt, a
+	 * corrected receipt was requested, or a rejection allowed resubmission, and the reservation is still open.
 	 */
-	CustomerView submitReceipt(ReservationAccess access, ReceiptUpload file, String idempotencyKey);
+	UploadTicket requestReceiptUpload(ReservationAccess access, String contentType, long sizeBytes, String idempotencyKey);
 
-	/** A receipt of the caller's own payment (for preview). */
-	ReceiptContent receipt(ReservationAccess access, UUID receiptId);
+	/**
+	 * Step 3 (step 2 is the client's PUT): checks the bytes that really arrived, copies them to the receipts bucket under a new key and moves the payment to RECEIPT_SUBMITTED.
+	 * An upload can be completed once; repeating the completion changes nothing.
+	 */
+	CustomerView completeReceiptUpload(ReservationAccess access, UUID uploadId);
 
-	record ReceiptUpload(byte[] bytes, String contentType) {
+	/** A short-lived download of a receipt of the caller's own payment (for preview). */
+	ReceiptLink receipt(ReservationAccess access, UUID receiptId);
+
+	/** Expires abandoned receipt uploads and deletes temporary objects whose upload URL can no longer be used. @return number expired. */
+	int expireAbandonedUploads();
+
+	/** {@code upload} is null when this request is a repeat of one whose upload has already been completed. */
+	record UploadTicket(UUID uploadId, String contentType, long sizeBytes, ObjectStorage.PresignedUpload upload) {
 	}
 
-	record ReceiptContent(byte[] bytes, String contentType) {
+	/** {@code url} is a temporary secret: it is returned to the authorized caller and never stored or logged. */
+	record ReceiptLink(String url, String contentType, Instant expiresAt) {
+
+		@Override
+		public String toString() {
+			return "ReceiptLink[" + contentType + ", expiresAt=" + expiresAt + "]";
+		}
 	}
 
 	record CustomerView(Reservation reservation, ManualPayment payment, List<ManualPaymentReceipt> receipts, List<ManualPaymentEvent> events) {

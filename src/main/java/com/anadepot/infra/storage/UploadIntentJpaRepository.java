@@ -17,4 +17,6 @@ interface UploadIntentJpaRepository extends JpaRepository<UploadIntentEntity, UU
 	Optional<UploadIntentEntity> lockById(UUID id);
 
 	List<UploadIntentEntity> findByStatusAndExpiresAtBefore(UploadStatus status, Instant cutoff);
+
+	List<UploadIntentEntity> findByStatusNotAndTemporaryDeletedAtIsNullAndExpiresAtBefore(UploadStatus status, Instant cutoff);
 }

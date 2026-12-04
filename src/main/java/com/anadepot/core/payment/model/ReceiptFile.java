@@ -8,37 +8,51 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * What a receipt upload is allowed to be: a JPEG, PNG or WebP image or a PDF, not empty, not above the configured size, and a body whose first bytes ARE what the declared type says
- * (a renamed executable or HTML page is refused). The type that is stored is the one detected from the bytes, never the one the client claims.
+ * What a receipt upload is allowed to be: a JPEG or PNG image or a PDF, not empty, not above the configured size, and a body whose first bytes ARE what the declared type says
+ * (a renamed executable or HTML page is refused). The type that is stored is the one detected from the bytes, never the one the client claims. WebP is not accepted, whatever it is
+ * declared as; receipts stored as WebP before that rule stay readable.
  */
 public record ReceiptFile(byte[] bytes, String contentType, String extension, String sha256) {
 
 	/** Validates and classifies. Field {@code file}: {@code required}, {@code too_large}, {@code unsupported_type}, {@code content_mismatch}. */
 	public static ReceiptFile of(byte[] bytes, String declaredContentType, long maxBytes) {
-		if (bytes == null || bytes.length == 0) {
-			throw new FieldValidationException(List.of(new FieldIssue("file", "required")));
-		}
-		if (bytes.length > maxBytes) {
-			throw new FieldValidationException(List.of(new FieldIssue("file", "too_large")));
-		}
+		var declared = declaredType(declaredContentType, bytes == null ? 0 : bytes.length, maxBytes);
 		var detected = detect(bytes);
-		var declared = declaredContentType == null ? "" : declaredContentType.strip().toLowerCase(java.util.Locale.ROOT);
-		if (declared.equals("image/jpg")) {
-			declared = "image/jpeg";
-		}
-		if (!List.of("image/jpeg", "image/png", "image/webp", "application/pdf").contains(declared)) {
+		if ("image/webp".equals(detected)) {   // the content decides, not the name or the declared type
 			throw new FieldValidationException(List.of(new FieldIssue("file", "unsupported_type")));
 		}
 		if (detected == null || !detected.equals(declared)) {
 			throw new FieldValidationException(List.of(new FieldIssue("file", "content_mismatch")));
 		}
-		var ext = switch (detected) {
+		return new ReceiptFile(bytes, detected, extensionOf(detected), sha256(bytes));
+	}
+
+	/** The checks that need no bytes (used before an upload is authorized, and again on what arrived): the normalized type. */
+	public static String declaredType(String declaredContentType, long size, long maxBytes) {
+		if (size < 1) {
+			throw new FieldValidationException(List.of(new FieldIssue("file", "required")));
+		}
+		if (size > maxBytes) {
+			throw new FieldValidationException(List.of(new FieldIssue("file", "too_large")));
+		}
+		var declared = declaredContentType == null ? "" : declaredContentType.strip().toLowerCase(java.util.Locale.ROOT);
+		if (declared.equals("image/jpg")) {
+			declared = "image/jpeg";
+		}
+		if (!List.of("image/jpeg", "image/png", "application/pdf").contains(declared)) {
+			throw new FieldValidationException(List.of(new FieldIssue("file", "unsupported_type")));
+		}
+		return declared;
+	}
+
+	/** Also names the download of a receipt stored before WebP was refused. */
+	public static String extensionOf(String contentType) {
+		return switch (contentType) {
 			case "image/jpeg" -> "jpg";
 			case "image/png" -> "png";
 			case "image/webp" -> "webp";
 			default -> "pdf";
 		};
-		return new ReceiptFile(bytes, detected, ext, sha256(bytes));
 	}
 
 	static String detect(byte[] b) {

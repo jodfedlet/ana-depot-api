@@ -35,9 +35,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			new Rule(HttpMethod.POST, "/api/v1/reservations/cancel", "reservation.lookup"),   // same proof of ownership (reference + phone), same throttle   // POST: the phone number must not travel in a URL
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/payments/checkout-session", "payment.checkout"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/payments/status", "payment.status"),
-			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipt", "payment.receipt"),
+			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipt/uploads", "payment.receipt"),
+			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipt/uploads/*/complete", "payment.receipt_complete"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/status", "payment.status"),
-			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipts/*/content", "payment.status"),
+			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipts/*/download-url", "payment.status"),
 			new Rule(HttpMethod.POST, "/api/v1/me/staff-invitation", "staff.accept"),   // redeeming a code: very few tries
 			new Rule(HttpMethod.POST, "/api/v1/me/staff-recovery/redeem", "staff.recovery"),   // a recovery code stands in for the second factor: very few tries
 			new Rule(HttpMethod.PUT, "/api/v1/me/profile", "account.write"),

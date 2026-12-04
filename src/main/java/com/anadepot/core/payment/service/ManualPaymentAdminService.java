@@ -4,7 +4,7 @@ import com.anadepot.core.payment.model.ManualPayment;
 import com.anadepot.core.payment.model.ManualPaymentEvent;
 import com.anadepot.core.payment.model.ManualPaymentQuery;
 import com.anadepot.core.payment.model.ManualPaymentReceipt;
-import com.anadepot.core.payment.service.ManualPaymentService.ReceiptContent;
+import com.anadepot.core.payment.service.ManualPaymentService.ReceiptLink;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.shared.Actor;
 import com.anadepot.core.shared.PageRequest;
@@ -24,8 +24,8 @@ public interface ManualPaymentAdminService {
 
 	Detail detail(UUID id);
 
-	/** Streams the current (or a given) receipt to staff. Every opening is written to the history. */
-	ReceiptContent openReceipt(UUID id, UUID receiptId, Actor actor);
+	/** A short-lived download of the current (or a given) receipt for staff. Every download link issued is written to the history. */
+	ReceiptLink openReceipt(UUID id, UUID receiptId, Actor actor);
 
 	/** RECEIPT_SUBMITTED -> UNDER_REVIEW. */
 	ManualPayment startReview(UUID id, Actor actor, String key);

@@ -26,8 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Staff-only product images. Adding an image is a three-step flow so the file never passes through this server: (1) request an upload ticket (a presigned PUT URL for
- * ONE object whose key the server generates), (2) the browser PUTs the file to object storage, (3) complete: the server inspects what was really stored and only then
- * attaches it to the product. Removing an image deletes its stored object. Every route is under {@code /api/v1/admin} (staff authority required by the security chain).
+ * ONE temporary object in PRIVATE storage whose key the server generates), (2) the browser PUTs the file there, (3) complete: the server inspects what was really stored and only then
+ * publishes a sanitized copy under a new key and attaches it to the product. Removing an image deletes its stored object. Every route is under {@code /api/v1/admin} (staff authority required by the security chain).
  */
 @RestController
 @RequestMapping("/api/v1/admin/products/{productId}/images")
@@ -71,15 +71,15 @@ class AdminProductImageController {
 		}
 		var ticket = uploads.requestProductImage(productId, body.contentType(), body.sizeBytes(), Actors.staff(authentication), idempotencyKey);
 		var u = ticket.upload();
-		return ResponseEntity.status(HttpStatus.CREATED).body(new UploadTicketResponse(ticket.intent().id(), productId, ticket.intent().declaredContentType(), ticket.intent().maxBytes(),
-				new UploadTarget(u.url(), u.method(), u.headers(), u.expiresAt())));
+		var target = u == null ? null : new UploadTarget(u.url(), u.method(), u.headers(), u.expiresAt());   // null: a repeated request whose upload is already completed
+		return ResponseEntity.status(HttpStatus.CREATED).body(new UploadTicketResponse(ticket.intent().id(), productId, ticket.intent().declaredContentType(), ticket.intent().maxBytes(), target));
 	}
 
 	/** Verifies what was actually uploaded, then attaches it. Repeating the call after success returns the same image. */
 	@PostMapping("/uploads/{uploadId}/complete")
 	ProductDtos.ImageResponse complete(@PathVariable UUID productId, @PathVariable UUID uploadId, Authentication authentication) {
 		var intent = uploads.completeProductImage(productId, uploadId, Actors.staff(authentication));      // an upload of another product looks like a missing one
-		return images.list(productId).stream().filter(i -> intent.objectKey().equals(i.objectKey())).findFirst().map(AdminProductImageController::response)
+		return images.list(productId).stream().filter(i -> intent.imageKey().equals(i.objectKey())).findFirst().map(AdminProductImageController::response)
 				.orElseThrow(() -> new NotFoundException("Image", uploadId));
 	}
 

@@ -111,4 +111,19 @@ class R2PresignTest {
 	void publicUrlsUseTheConfiguredBaseWithoutDoubleSlashes() {
 		assertThat(storage(true).publicUrl("product-images/p/o.jpg")).isEqualTo("https://images.example.test/product-images/p/o.jpg");
 	}
+
+	/** The object key is chosen by the backend; one that looks like a path escape never reaches the store (the check the image sanitizer made when it read keys itself). */
+	@Test
+	void aKeyThatLooksLikeAPathEscapeIsRefusedByEveryOperation() {
+		var store = storage(true);
+		for (var key : new String[] { "../etc/passwd", "product-images/../receipts/x", "/absolute", "a\\b", " ", null }) {
+			var code = "upload_path_invalid";
+			assertThatThrownBy(() -> store.presignPut(key, "image/jpeg", 1, Duration.ofMinutes(1))).extracting("code").isEqualTo(code);
+			assertThatThrownBy(() -> store.presignGet(key, "image/jpeg", "receipt.jpg", Duration.ofMinutes(1))).extracting("code").isEqualTo(code);
+			assertThatThrownBy(() -> store.inspect(key, 1)).extracting("code").isEqualTo(code);
+			assertThatThrownBy(() -> store.read(key)).extracting("code").isEqualTo(code);
+			assertThatThrownBy(() -> store.put(key, new byte[1], "image/jpeg")).extracting("code").isEqualTo(code);
+			assertThatThrownBy(() -> store.delete(key)).extracting("code").isEqualTo(code);
+		}
+	}
 }

@@ -45,8 +45,9 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `/api/v1/admin/payments`, `.../reservations/{id}/payments|ledger|payment-adjustments|reconciliation` (8 endpoints) | staff | `admin.write` (writes) | payments, reversals, adjustments, ledger |
 | `GET /api/v1/store/payment-options` | public | `catalog.read` | what can be paid right now: `online`, `onlineStatus`, `atPickup`, `summary`, and `manualMethods` (MonCash / NatCash names only, never a phone number); see docs/payments-stripe.md and docs/payments-manual.md |
 | `POST /api/v1/reservations/{reference}/manual-payment/status` | public (reference + phone, or the owner) | `payment.status` | MonCash / NatCash instructions and state; `payment` is null for reservation only |
-| `POST /api/v1/reservations/{reference}/manual-payment/receipt` | public (same proof) | `payment.receipt` | multipart receipt (`Idempotency-Key` required). Does not confirm the payment |
-| `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` | public (same proof) | `payment.status` | the owner's own receipt bytes; no storage path |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipt/uploads` | public (same proof) | `payment.receipt` | authorizes one direct receipt upload (JPEG, PNG or PDF) to private storage (`Idempotency-Key` required) |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipt/uploads/{uploadId}/complete` | public (same proof) | `payment.receipt_complete` | checks what arrived and records the receipt. Does not confirm the payment |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/download-url` | public (same proof) | `payment.status` | short-lived download link of the owner's own receipt |
 | `GET/PUT/DELETE /api/v1/admin/settings/payment-methods` | staff `SETTINGS_MANAGE` | `admin.write` (writes) | MonCash and NatCash recipient numbers |
 | `/api/v1/admin/manual-payments` | staff `PAYMENTS_VERIFY` (Owner, Manager) | `admin.write` (writes) | verification queue, receipt, confirm, reject, resubmission; see docs/payments-manual.md |
 | `GET /api/v1/admin/alerts`, `GET /alerts/count`, `POST /alerts/{id}/acknowledge`, `POST /alerts/acknowledge-all` | any active staff member (the alerts returned depend on `RESERVATIONS` / `PAYMENTS_VERIFY`) | `admin.write` (writes) | the team's in-app notifications; types `RESERVATION_NEW`, `PAYMENT_REQUIRED`, `RECEIPT_SUBMITTED`, `RECEIPT_RESUBMITTED`, `PAYMENT_NEEDS_ATTENTION`, `RESERVATION_CANCELLED_BY_CUSTOMER`; see docs/payments-manual.md |
@@ -208,14 +209,14 @@ Page of `CustomerReservationView` (newest first), only reservations made **while
 
 ## Staff: catalog search and images
 * `POST /admin/catalog/search/reindex` -> `{ "indexed": 42 }` (idempotent, audited).
-* **Upload ticket** `POST /admin/products/{productId}/images/uploads` body `{ "contentType": "image/jpeg", "sizeBytes": 123456 }` (types `image/jpeg|png|webp`, size 1 to `ana.upload.max-bytes`; optional `Idempotency-Key`) -> **201**
+* **Upload ticket** `POST /admin/products/{productId}/images/uploads` body `{ "contentType": "image/jpeg", "sizeBytes": 123456 }` (types `image/jpeg|png`, size 1 to `ana.upload.max-bytes`; optional `Idempotency-Key`) -> **201**
 ```json
 { "uploadId": "…", "productId": "…", "contentType": "image/jpeg", "maxBytes": 123456,
-  "upload": { "url": "https://<account>.r2.cloudflarestorage.com/<bucket>/product-images/<productId>/<uuid>.jpg?X-Amz-…", "method": "PUT", "headers": { "Content-Type": "image/jpeg" }, "expiresAt": "2026-11-16T18:40:00Z" } }
+  "upload": { "url": "https://<account>.r2.cloudflarestorage.com/<private-bucket>/product-uploads/<productId>/<uploadId>.jpg?X-Amz-…", "method": "PUT", "headers": { "Content-Type": "image/jpeg" }, "expiresAt": "2026-11-16T18:40:00Z" } }
 ```
-  The browser must `PUT` **exactly `sizeBytes` bytes** with the returned headers to `url` before `expiresAt` (the type and length are part of the signature). The client never chooses the object key.
-* **Complete** `POST /admin/products/{productId}/images/uploads/{uploadId}/complete` (no body) -> **200** `{ "id", "url", "alt": {}, "position" }`. The server inspects the stored object (size, type, file signature) and attaches the image; failures: 422 `upload_missing`, `upload_too_large`,
-  `upload_type_mismatch`, `upload_signature_mismatch` (the object is deleted), `upload_not_pending`, `upload_expired`. Only the staff member who requested the upload can complete it, and only for that product (else 404). Repeating after success returns the same image.
+  The browser must `PUT` **exactly `sizeBytes` bytes** with the returned headers to `url` before `expiresAt`. The URL points at a temporary object in private storage; the client never chooses a key. `upload` is `null` when a repeated request (same `Idempotency-Key`) names an upload that is already completed: skip to completion.
+* **Complete** `POST /admin/products/{productId}/images/uploads/{uploadId}/complete` (no body) -> **200** `{ "id", "url", "alt": {}, "position" }`. The server checks the bytes that arrived, publishes a re-encoded JPEG under a new key and attaches it; failures: 422 `upload_missing`, `upload_too_large`,
+  `upload_type_mismatch`, `upload_signature_mismatch`, `upload_malformed`, `upload_dimensions` (the temporary object is deleted), `upload_not_pending`, `upload_expired`; 503 `storage_unavailable` / `storage_not_configured`. Only the staff member who requested the upload can complete it, and only for that product (else 404). Repeating after success returns the same image.
 * `GET /admin/products/{productId}/images` -> `{ "items": [ImageResponse] }`; `PUT .../images/order` body `{ "imageIds": [ every current id exactly once ] }` -> the new list (422 `images_order_invalid`; the first is the primary image);
   `DELETE .../images/{imageId}` -> 204 and the stored object is deleted (404 when the image is not that product's). Audited; completion records the outbox event `product.image.uploaded`, removal `product.image.removed`.
 

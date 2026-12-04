@@ -151,16 +151,18 @@ class CoreConfig {
 	@Bean
 	com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl manualPaymentService(com.anadepot.core.payment.repository.ManualPaymentRepository repository,
 			com.anadepot.core.payment.repository.PaymentMethodSettingsRepository settings, com.anadepot.core.payment.service.PaymentMethodSettingsService methods, ReservationRepository reservations,
-			CustomerRepository customers, com.anadepot.core.payment.repository.ReceiptStorage storage, IdempotencyService idempotency, TransactionBoundary tx, Clock clock,
-			com.anadepot.core.payment.service.ManualPaymentRecorder support, com.anadepot.infra.payment.ManualPaymentProperties manual) {
-		return new com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl(repository, settings, methods, reservations, customers, storage, idempotency, tx, clock, support, manual.maxReceiptBytes());
+			CustomerRepository customers, com.anadepot.core.payment.repository.ReceiptStorage storage, com.anadepot.core.catalog.repository.StagingStorage staging,
+			com.anadepot.core.payment.repository.ReceiptUploadRepository uploads, IdempotencyService idempotency, TransactionBoundary tx, Clock clock,
+			com.anadepot.core.payment.service.ManualPaymentRecorder support, com.anadepot.infra.payment.ManualPaymentProperties manual, AnaProperties properties) {
+		return new com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl(repository, settings, methods, reservations, customers, storage, staging, uploads, idempotency, tx, clock, support,
+				manual.maxReceiptBytes(), properties.upload().urlTtl(), manual.downloadUrlTtl(), properties.upload().abandonedAfter());
 	}
 
 	@Bean
 	com.anadepot.core.payment.service.ManualPaymentAdminService manualPaymentAdminService(com.anadepot.core.payment.repository.ManualPaymentRepository repository, ReservationRepository reservations,
 			PaymentService payments, com.anadepot.core.payment.repository.ReceiptStorage storage, IdempotencyService idempotency, TransactionBoundary tx, Clock clock,
-			com.anadepot.core.payment.service.ManualPaymentRecorder support) {
-		return new com.anadepot.core.payment.serviceImpl.ManualPaymentAdminServiceImpl(repository, reservations, payments, storage, idempotency, tx, clock, support);
+			com.anadepot.core.payment.service.ManualPaymentRecorder support, com.anadepot.infra.payment.ManualPaymentProperties manual) {
+		return new com.anadepot.core.payment.serviceImpl.ManualPaymentAdminServiceImpl(repository, reservations, payments, storage, idempotency, tx, clock, support, manual.downloadUrlTtl());
 	}
 
 	@Bean
@@ -205,10 +207,10 @@ class CoreConfig {
 	}
 
 	@Bean
-	UploadService uploadService(UploadIntentRepository intents, ProductRepository products, ObjectStorage storage, AuditRecorder audit, DomainEventRecorder events,
+	UploadService uploadService(UploadIntentRepository intents, ProductRepository products, ObjectStorage storage, com.anadepot.core.catalog.repository.StagingStorage staging, AuditRecorder audit, DomainEventRecorder events,
 			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, AnaProperties properties, com.anadepot.core.catalog.service.ImageSanitizer sanitizer) {
 		var u = properties.upload();
-		return new UploadServiceImpl(intents, products, storage, audit, events, idempotency, tx, clock, u.urlTtl(), u.maxBytes(), u.allowedContentTypes(), u.abandonedAfter(), sanitizer);
+		return new UploadServiceImpl(intents, products, storage, staging, audit, events, idempotency, tx, clock, u.urlTtl(), u.maxBytes(), u.allowedContentTypes(), u.abandonedAfter(), sanitizer);
 	}
 
 	@Bean

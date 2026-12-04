@@ -28,8 +28,6 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
@@ -61,6 +59,7 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 	@Autowired PaymentRepository ledger;
 	@Autowired NotificationRepository notifications;
 	@Autowired ManualPaymentReceiptJpaRepository receiptRows;
+	@Autowired com.anadepot.core.payment.repository.ReceiptStorage receiptStorage;
 	@Autowired com.anadepot.core.payment.repository.ManualPaymentRepository manualPayments;
 
 	String owner;
@@ -148,15 +147,49 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 		return png(++counter);
 	}
 
+	static final HttpClient HTTP = HttpClient.newHttpClient();
+
+	ResultActions requestUpload(Reserved r, String contentType, Long size, String idempotencyKey, String phone) throws Exception {
+		var body = new LinkedHashMap<String, Object>();
+		body.put("contentType", contentType);
+		body.put("sizeBytes", size);
+		body.put("phone", phone);
+		return post("/api/v1/reservations/" + r.reference() + "/manual-payment/receipt/uploads", body, null, idempotencyKey);
+	}
+
+	/** What the browser does with the presigned URL. */
+	int putToStorage(JsonNode ticket, byte[] bytes) throws Exception {
+		var target = ticket.get("upload");
+		var request = HttpRequest.newBuilder(URI.create(target.get("url").asString())).PUT(HttpRequest.BodyPublishers.ofByteArray(bytes));
+		target.get("headers").properties().forEach(e -> request.header(e.getKey(), e.getValue().asString()));
+		return HTTP.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+	}
+
+	ResultActions complete(Reserved r, String uploadId, String phone) throws Exception {
+		var body = new LinkedHashMap<String, Object>();
+		body.put("phone", phone);
+		return post("/api/v1/reservations/" + r.reference() + "/manual-payment/receipt/uploads/" + uploadId + "/complete", body, null, null);
+	}
+
+	/** The three steps as the browser performs them. Returns the completion, or the ticket if that was already refused. */
 	ResultActions upload(Reserved r, byte[] bytes, String contentType, String idempotencyKey, String phone) throws Exception {
-		var request = MockMvcRequestBuilders.multipart("/api/v1/reservations/" + r.reference() + "/manual-payment/receipt").file(new MockMultipartFile("file", "receipt.png", contentType, bytes));
-		if (phone != null) {
-			request.param("phone", phone);
+		var requested = requestUpload(r, contentType, (long) bytes.length, idempotencyKey, phone);
+		if (requested.andReturn().getResponse().getStatus() != 201) {
+			return requested;
 		}
-		if (idempotencyKey != null) {
-			request.header("Idempotency-Key", idempotencyKey);
+		var ticket = body(requested.andReturn());
+		if (!ticket.get("upload").isNull()) {
+			assertThat(putToStorage(ticket, bytes)).isEqualTo(200);
 		}
-		return mvc.perform(request);
+		return complete(r, ticket.get("uploadId").asString(), phone);
+	}
+
+	ResultActions downloadUrl(Reserved r, String receiptId, String phone) throws Exception {
+		return post("/api/v1/reservations/" + r.reference() + "/manual-payment/receipts/" + receiptId + "/download-url", Map.of("phone", phone), null, null);
+	}
+
+	HttpResponse<byte[]> fetch(String url) throws Exception {
+		return HTTP.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
 	}
 
 	JsonNode submitReceipt(Reserved r) throws Exception {
@@ -385,8 +418,7 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 		System.arraycopy(png(1), 0, tooBig, 0, 100);
 		upload(r, tooBig, "image/png", key(), r.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].code").value("too_large"));
 		upload(r, uniquePng(), "image/png", null, r.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("idempotency_key_required"));
-		var noFile = mvc.perform(MockMvcRequestBuilders.multipart("/api/v1/reservations/" + r.reference() + "/manual-payment/receipt").param("phone", r.phone()).header("Idempotency-Key", key()));
-		noFile.andExpect(status().isUnprocessableContent());
+		requestUpload(r, null, null, key(), r.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].field").value("file"));   // no file
 		var p = paymentOf(r);
 		assertThat(p.get("status").asString()).isEqualTo("AWAITING_PAYMENT");
 		assertThat(p.get("receipts")).isEmpty();
@@ -453,12 +485,19 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 		upload(theirs, uniquePng(), "image/png", key(), mine.phone()).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("reservation_not_found"));
 		upload(theirs, uniquePng(), "image/png", key(), "37000000").andExpect(status().isNotFound());
 		upload(theirs, uniquePng(), "image/png", key(), null).andExpect(status().isUnprocessableContent());
-		var ownReceipt = post("/api/v1/reservations/" + theirs.reference() + "/manual-payment/receipts/" + receipt + "/content", Map.of("phone", theirs.phone()), null, null);
-		ownReceipt.andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
-				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Content-Type", "image/png"));
-		post("/api/v1/reservations/" + theirs.reference() + "/manual-payment/receipts/" + receipt + "/content", Map.of("phone", mine.phone()), null, null).andExpect(status().isNotFound());
-		post("/api/v1/reservations/" + mine.reference() + "/manual-payment/receipts/" + receipt + "/content", Map.of("phone", mine.phone()), null, null).andExpect(status().isNotFound());   // their receipt id under MY reservation
-		post("/api/v1/reservations/" + theirs.reference() + "/manual-payment/receipts/" + receipt + "/content", Map.of("phone", "37000000"), null, null).andExpect(status().isNotFound());
+		var ownReceipt = downloadUrl(theirs, receipt, theirs.phone()).andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+				.andExpect(jsonPath("$.contentType").value("image/png"));
+		var link = body(ownReceipt.andReturn());
+		assertThat(java.time.Instant.parse(link.get("expiresAt").asString())).isBefore(java.time.Instant.now().plusSeconds(90));   // short-lived
+		var file = fetch(link.get("url").asString());
+		assertThat(file.statusCode()).isEqualTo(200);
+		assertThat(file.headers().firstValue("Content-Type")).contains("image/png");
+		assertThat(file.headers().firstValue("Cache-Control")).contains("no-store");
+		assertThat(fetch(link.get("url").asString().replaceAll("\\?.*", "")).statusCode()).as("without the signature the object is private").isIn(401, 403);
+		downloadUrl(theirs, receipt, mine.phone()).andExpect(status().isNotFound());
+		downloadUrl(mine, receipt, mine.phone()).andExpect(status().isNotFound());   // their receipt id under MY reservation
+		downloadUrl(theirs, receipt, "37000000").andExpect(status().isNotFound());
 		post("/api/v1/reservations/" + theirs.reference() + "/manual-payment/status", Map.of("phone", mine.phone()), null, null).andExpect(status().isNotFound());
 		// a signed-in customer who is not the owner and gives no phone is refused too
 		post("/api/v1/reservations/" + theirs.reference() + "/manual-payment/status", Map.of(), token(UUID.randomUUID()), null).andExpect(status().isNotFound());
@@ -468,12 +507,18 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 	void staffOpenReceiptsAndEveryOpeningIsRecorded_counterStaffAndCustomersCannot() throws Exception {
 		var r = reserve("MONCASH");
 		var receiptId = submitReceipt(r).get("receipts").get(0).get("id").asString();
-		var url = admin(r) + "/receipts/" + receiptId + "/content";
-		get(url, manager).andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Content-Type", "image/png"));
-		get(admin(r) + "/receipts/current/content", owner).andExpect(status().isOk());
-		get(url, counterStaff).andExpect(status().isForbidden());
-		get(url, token(UUID.randomUUID())).andExpect(status().isForbidden());   // a signed-in customer
-		get(url, null).andExpect(status().isUnauthorized());
+		var url = admin(r) + "/receipts/" + receiptId + "/download-url";
+		var link = body(post(url, Map.of(), manager, null).andExpect(status().isOk()).andExpect(jsonPath("$.contentType").value("image/png"))
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store"))).andReturn());
+		var file = fetch(link.get("url").asString());
+		assertThat(file.statusCode()).isEqualTo(200);
+		assertThat(file.headers().firstValue("Content-Type")).contains("image/png");
+		var stored = receiptRows.findByManualPaymentIdOrderBySequenceAsc(paymentId(r)).getFirst();
+		assertThat((long) file.body().length).isEqualTo(stored.sizeBytes);
+		post(admin(r) + "/receipts/current/download-url", Map.of(), owner, null).andExpect(status().isOk());
+		post(url, Map.of(), counterStaff, null).andExpect(status().isForbidden());
+		post(url, Map.of(), token(UUID.randomUUID()), null).andExpect(status().isForbidden());   // a signed-in customer
+		post(url, Map.of(), null, null).andExpect(status().isUnauthorized());
 		var detail = body(get(admin(r), manager).andReturn());
 		var opened = 0;
 		for (var e : detail.get("history")) {
@@ -485,6 +530,96 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 		assertThat(opened).isEqualTo(2);
 		// the customer's own view of the history does not show staff reads
 		assertThat(paymentOf(r).get("history").toString()).doesNotContain("RECEIPT_VIEWED");
+	}
+
+	// ---- the direct upload --------------------------------------------------------------------------------------
+
+	@Test
+	void usingTheUploadUrlAgainCannotChangeAnAcceptedReceipt_andACompletedUploadCannotBeReplayed() throws Exception {
+		var r = reserve("MONCASH");
+		var bytes = uniquePng();
+		var ticket = body(requestUpload(r, "image/png", (long) bytes.length, key(), r.phone()).andExpect(status().isCreated()).andReturn());
+		var target = URI.create(ticket.get("upload").get("url").asString());
+		assertThat(target.getPath()).startsWith("/" + RECEIPTS + "/receipt-uploads/" + r.id() + "/");   // no uploads bucket configured here: the private receipts bucket
+		assertThat(paymentOf(r).get("status").asString()).isEqualTo("AWAITING_PAYMENT");
+		assertThat(putToStorage(ticket, bytes)).isEqualTo(200);
+		assertThat(fetch(target.getScheme() + "://" + target.getRawAuthority() + target.getRawPath()).statusCode()).as("the temporary object is private").isIn(401, 403);
+		var uploadId = ticket.get("uploadId").asString();
+		complete(r, uploadId, r.phone()).andExpect(status().isCreated());
+		var row = receiptRows.findByManualPaymentIdOrderBySequenceAsc(paymentId(r)).getFirst();
+		assertThat(target.getPath()).doesNotContain(row.storageKey);
+
+		assertThat(putToStorage(ticket, uniquePng())).as("the URL is still valid until it expires").isEqualTo(200);
+		var link = body(downloadUrl(r, row.getId().toString(), r.phone()).andExpect(status().isOk()).andReturn());
+		assertThat(fetch(link.get("url").asString()).body()).isEqualTo(bytes);
+
+		// completing again changes nothing, even once another receipt is wanted
+		decide(r, "request-resubmission", Map.of("reason", "Photo trop sombre"), manager).andExpect(status().isOk());
+		complete(r, uploadId, r.phone()).andExpect(status().isCreated()).andExpect(jsonPath("$.payment.status").value("RESUBMISSION_REQUIRED"));
+		assertThat(receiptRows.findByManualPaymentIdOrderBySequenceAsc(paymentId(r))).hasSize(1);
+	}
+
+	@Test
+	void anUploadBelongsToOneReservation_isCompletedOnlyWithWhatWasAuthorized_andARejectedOneIsSpent() throws Exception {
+		var mine = reserve("MONCASH");
+		var theirs = reserve("MONCASH");
+		var bytes = uniquePng();
+		var ticket = body(requestUpload(theirs, "image/png", (long) bytes.length, key(), theirs.phone()).andReturn());
+		var uploadId = ticket.get("uploadId").asString();
+		complete(theirs, uploadId, theirs.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("upload_missing"));
+		assertThat(putToStorage(ticket, java.util.Arrays.copyOf(bytes, bytes.length - 1))).as("another size does not match the signature").isEqualTo(403);
+		assertThat(putToStorage(ticket, bytes)).isEqualTo(200);                                          // a failed upload can be sent again
+		complete(mine, uploadId, mine.phone()).andExpect(status().isNotFound());                         // their upload under MY reservation
+		complete(theirs, uploadId, mine.phone()).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("reservation_not_found"));
+		assertThat(paymentOf(theirs).get("receipts")).isEmpty();
+		complete(theirs, uploadId, theirs.phone()).andExpect(status().isCreated());
+
+		var html = "<html><script>alert(1)</script></html>".getBytes();
+		var bad = body(requestUpload(mine, "image/png", (long) html.length, key(), mine.phone()).andReturn());
+		assertThat(putToStorage(bad, html)).isEqualTo(200);
+		complete(mine, bad.get("uploadId").asString(), mine.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].code").value("content_mismatch"));
+		complete(mine, bad.get("uploadId").asString(), mine.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("upload_not_pending"));
+		var path = URI.create(bad.get("upload").get("url").asString()).getPath().substring(("/" + RECEIPTS + "/").length());
+		assertThat(MinioSupport.storage(RECEIPTS).inspect(path, 1)).as("the rejected temporary object was deleted").isEmpty();
+		assertThat(paymentOf(mine).get("status").asString()).isEqualTo("AWAITING_PAYMENT");
+	}
+
+	static byte[] webp() {
+		var bytes = new byte[400];
+		System.arraycopy(new byte[] { 'R', 'I', 'F', 'F', 1, 0, 0, 0, 'W', 'E', 'B', 'P' }, 0, bytes, 0, 12);
+		return bytes;
+	}
+
+	@Test
+	void webpReceiptsAreRefused_includingOnesRenamedToAnAcceptedType() throws Exception {
+		var r = reserve("MONCASH");
+		upload(r, webp(), "image/webp", key(), r.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].code").value("unsupported_type"));
+		var bytes = webp();
+		var ticket = body(requestUpload(r, "image/png", (long) bytes.length, key(), r.phone()).andExpect(status().isCreated()).andReturn());   // the claim passes; the content decides
+		assertThat(putToStorage(ticket, bytes)).isEqualTo(200);
+		var uploadId = ticket.get("uploadId").asString();
+		complete(r, uploadId, r.phone()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[0].field").value("file")).andExpect(jsonPath("$.errors[0].code").value("unsupported_type"));
+		complete(r, uploadId, r.phone()).andExpect(jsonPath("$.code").value("upload_not_pending"));
+		var temporary = URI.create(ticket.get("upload").get("url").asString()).getPath().substring(("/" + RECEIPTS + "/").length());
+		assertThat(MinioSupport.storage(RECEIPTS).inspect(temporary, 1)).isEmpty();
+		assertThat(paymentOf(r).get("status").asString()).isEqualTo("AWAITING_PAYMENT");
+		assertThat(receiptRows.findByManualPaymentIdOrderBySequenceAsc(paymentId(r))).isEmpty();
+	}
+
+	@Test
+	void aWebpReceiptStoredBeforeTheRuleCanStillBeReadByItsOwnerAndStaff() throws Exception {
+		var r = reserve("MONCASH");
+		var bytes = webp();
+		var payment = manualPayments.findByReservation(r.id()).orElseThrow();
+		var id = UUID.randomUUID();
+		var storageKey = "payment-receipts/" + r.id() + "/" + payment.id() + "/" + id + ".webp";
+		receiptStorage.put(storageKey, bytes, "image/webp");
+		manualPayments.insertReceipt(new com.anadepot.core.payment.model.ManualPaymentReceipt(id, payment.id(), 1, storageKey, "image/webp", bytes.length, "0".repeat(64), java.time.Instant.now(), com.anadepot.core.shared.Actor.guest()));
+
+		var mine = body(downloadUrl(r, id.toString(), r.phone()).andExpect(status().isOk()).andExpect(jsonPath("$.contentType").value("image/webp")).andReturn());
+		assertThat(fetch(mine.get("url").asString()).body()).isEqualTo(bytes);
+		post(admin(r) + "/receipts/" + id + "/download-url", Map.of(), manager, null).andExpect(status().isOk());
+		downloadUrl(r, id.toString(), "37000000").andExpect(status().isNotFound());
 	}
 
 	// ---- verification -------------------------------------------------------------------------------------------

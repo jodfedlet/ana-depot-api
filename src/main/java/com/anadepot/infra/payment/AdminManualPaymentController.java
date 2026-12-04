@@ -120,11 +120,11 @@ class AdminManualPaymentController {
 		return detail(admin.detail(id));
 	}
 
-	/** {@code receiptId} may be {@code current}. Opening a receipt is written to the payment's history (who looked at which evidence). */
-	@GetMapping("/{id}/receipts/{receiptId}/content")
-	ResponseEntity<byte[]> receipt(@PathVariable UUID id, @PathVariable String receiptId, Authentication authentication) {
+	/** {@code receiptId} may be {@code current}. Every download link issued is written to the payment's history (who looked at which evidence). */
+	@PostMapping("/{id}/receipts/{receiptId}/download-url")
+	ResponseEntity<ReceiptDownload> receipt(@PathVariable UUID id, @PathVariable String receiptId, Authentication authentication) {
 		UUID wanted = "current".equals(receiptId) ? null : parse(receiptId);
-		return ReceiptResponses.of(admin.openReceipt(id, wanted, Actors.staff(authentication)));
+		return ReceiptDownload.response(admin.openReceipt(id, wanted, Actors.staff(authentication)));
 	}
 
 	@PostMapping("/{id}/start-review")

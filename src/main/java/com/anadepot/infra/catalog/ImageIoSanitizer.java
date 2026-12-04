@@ -1,6 +1,5 @@
 package com.anadepot.infra.catalog;
 
-import com.anadepot.core.catalog.repository.ObjectStorage;
 import com.anadepot.core.catalog.service.ImageSanitizer;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -17,7 +16,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.springframework.stereotype.Component;
 
 /**
- * Decodes a JPEG, PNG or other ImageIO-readable product photo, rejects absurd dimensions, scales the long edge down,
+ * Decodes a JPEG or PNG product photo, rejects absurd dimensions, scales the long edge down,
  * and writes a new JPEG. The writer is given no metadata, so EXIF, GPS and camera fields from the upload are dropped.
  */
 @Component
@@ -27,23 +26,8 @@ public class ImageIoSanitizer implements ImageSanitizer {
 	static final long MAX_PIXELS = 24_000_000L;
 	static final int MAX_STORED_EDGE = 1_600;
 
-	private final ObjectStorage storage;
-
-	public ImageIoSanitizer(ObjectStorage storage) {
-		this.storage = storage;
-	}
-
 	@Override
-	public Result sanitize(String objectKey, long maxBytes) {
-		if (objectKey == null || objectKey.isBlank() || objectKey.contains("..") || objectKey.startsWith("/") || objectKey.contains("\\")) {
-			return Result.reject("upload_path_invalid");
-		}
-		byte[] original;
-		try {
-			original = storage.read(objectKey).orElse(null);
-		} catch (RuntimeException e) {
-			return Result.reject("storage_unavailable");
-		}
+	public Result sanitize(byte[] original, long maxBytes) {
 		if (original == null || original.length < 1) {
 			return Result.reject("upload_missing");
 		}
@@ -51,19 +35,27 @@ public class ImageIoSanitizer implements ImageSanitizer {
 			return Result.reject("upload_too_large");
 		}
 		BufferedImage decoded;
-		try {
-			decoded = ImageIO.read(new ByteArrayInputStream(original));
+		try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(original))) {
+			var readers = ImageIO.getImageReaders(input);
+			if (!readers.hasNext()) {
+				return Result.reject("upload_malformed");
+			}
+			var reader = readers.next();
+			try {
+				reader.setInput(input);
+				// the dimensions come from the header: an oversized picture is refused before its pixels are allocated
+				if (!acceptable(reader.getWidth(0), reader.getHeight(0))) {
+					return Result.reject("upload_dimensions");
+				}
+				decoded = reader.read(0);
+			} finally {
+				reader.dispose();
+			}
 		} catch (Exception e) {
-			return Result.reject("upload_malformed");
-		}
-		if (decoded == null) {
 			return Result.reject("upload_malformed");
 		}
 		int width = decoded.getWidth();
 		int height = decoded.getHeight();
-		if (width < 1 || height < 1 || width > MAX_SOURCE_EDGE || height > MAX_SOURCE_EDGE || (long) width * height > MAX_PIXELS) {
-			return Result.reject("upload_dimensions");
-		}
 		int longEdge = Math.max(width, height);
 		double scale = longEdge <= MAX_STORED_EDGE ? 1d : MAX_STORED_EDGE / (double) longEdge;
 		int targetW = Math.max(1, (int) Math.round(width * scale));
@@ -82,12 +74,11 @@ public class ImageIoSanitizer implements ImageSanitizer {
 		if (jpeg == null || jpeg.length < 1 || jpeg.length > maxBytes) {
 			return Result.reject(jpeg != null && jpeg.length > maxBytes ? "upload_too_large" : "upload_malformed");
 		}
-		try {
-			storage.put(objectKey, jpeg, "image/jpeg");
-		} catch (RuntimeException e) {
-			return Result.reject("storage_unavailable");
-		}
-		return Result.ok(jpeg.length, "image/jpeg");
+		return Result.ok(jpeg, "image/jpeg");
+	}
+
+	private static boolean acceptable(int width, int height) {
+		return width >= 1 && height >= 1 && width <= MAX_SOURCE_EDGE && height <= MAX_SOURCE_EDGE && (long) width * height <= MAX_PIXELS;
 	}
 
 	/** JPEG with an explicit quality and a null metadata tree: no EXIF, GPS, Make or Model survives. */

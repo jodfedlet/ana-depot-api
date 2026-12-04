@@ -9,7 +9,7 @@ import com.anadepot.core.payment.repository.ManualPaymentRepository;
 import com.anadepot.core.payment.repository.ReceiptStorage;
 import com.anadepot.core.payment.service.ManualPaymentAdminService;
 import com.anadepot.core.payment.service.ManualPaymentRecorder;
-import com.anadepot.core.payment.service.ManualPaymentService.ReceiptContent;
+import com.anadepot.core.payment.service.ManualPaymentService.ReceiptLink;
 import com.anadepot.core.payment.service.PaymentService;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.model.ReservationStatus;
@@ -24,6 +24,7 @@ import com.anadepot.core.shared.PageResult;
 import com.anadepot.core.shared.TransactionBoundary;
 import com.anadepot.core.shared.money.Money;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
 
 /**
@@ -41,9 +42,10 @@ public class ManualPaymentAdminServiceImpl implements ManualPaymentAdminService 
 	private final TransactionBoundary tx;
 	private final Clock clock;
 	private final ManualPaymentRecorder support;
+	private final Duration downloadUrlTtl;
 
 	public ManualPaymentAdminServiceImpl(ManualPaymentRepository repository, ReservationRepository reservations, PaymentService ledger, ReceiptStorage storage, IdempotencyService idempotency,
-			TransactionBoundary tx, Clock clock, ManualPaymentRecorder support) {
+			TransactionBoundary tx, Clock clock, ManualPaymentRecorder support, Duration downloadUrlTtl) {
 		this.repository = repository;
 		this.reservations = reservations;
 		this.ledger = ledger;
@@ -52,6 +54,7 @@ public class ManualPaymentAdminServiceImpl implements ManualPaymentAdminService 
 		this.tx = tx;
 		this.clock = clock;
 		this.support = support;
+		this.downloadUrlTtl = downloadUrlTtl;
 	}
 
 	@Override
@@ -75,20 +78,20 @@ public class ManualPaymentAdminServiceImpl implements ManualPaymentAdminService 
 	}
 
 	@Override
-	public ReceiptContent openReceipt(UUID id, UUID receiptId, Actor actor) {
+	public ReceiptLink openReceipt(UUID id, UUID receiptId, Actor actor) {
 		var payment = repository.find(id).orElseThrow(() -> new NotFoundException("Manual payment", id));
 		var wanted = receiptId != null ? receiptId : payment.currentReceiptId();
 		if (wanted == null) {
 			throw NotFoundException.withCode("receipt_not_found", "This payment has no receipt yet.");
 		}
 		var receipt = repository.findReceipt(wanted).filter(r -> r.manualPaymentId().equals(id)).orElseThrow(() -> NotFoundException.withCode("receipt_not_found", "Receipt not found."));
-		var bytes = storage.read(receipt.storageKey()).orElseThrow(() -> NotFoundException.withCode("receipt_not_found", "Receipt not found."));
+		var link = ManualPaymentServiceImpl.link(storage, receipt, downloadUrlTtl);
 		tx.inTransaction(() -> {
 			var reservation = reservations.findById(payment.reservationId()).orElseThrow();
 			// opening a customer's receipt is itself a recorded act: who looked at which evidence, and when
 			support.record(new ManualPaymentRecorder.Change(ManualPaymentEventType.RECEIPT_VIEWED, payment.status(), payment, reservation, actor, null, receipt.id(), null, null, null, null));
 		});
-		return new ReceiptContent(bytes, receipt.contentType());
+		return link;   // handed out only after the view has been recorded
 	}
 
 	@Override

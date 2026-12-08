@@ -1,5 +1,6 @@
 package com.anadepot.infra.settings;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -39,7 +40,16 @@ final class PickupDtos {
 	 * when they exist, and leaves the address empty until the owner enters one. {@code disabled} is only the public message.
 	 * {@code openingHoursAreDefault} is true when the hours are the built-in proposal, not hours the owner saved.
 	 */
-	record PublicPickupResponse(String status, Map<String, String> unavailableMessage, LocationDto location, InstructionsDto instructions, boolean openingHoursAreDefault) {
+	record PublicPickupResponse(String status, Map<String, String> unavailableMessage, PublicLocationDto location, InstructionsDto instructions, boolean openingHoursAreDefault) {
+	}
+
+	/**
+	 * The location as the public may see it. {@code phone} and {@code email} are left out of the JSON entirely (not even a null key) unless the owner approved them
+	 * as public business information ({@code ana.pickup.public-contact}); staff read them from {@link PickupSettingsDto}.
+	 */
+	record PublicLocationDto(String storeName, String addressLine, String city, String region, String country, String postalCode,
+			@JsonInclude(JsonInclude.Include.NON_NULL) String phone, @JsonInclude(JsonInclude.Include.NON_NULL) String email,
+			Map<String, String> additionalLocationInfo, List<ScheduleDto> schedule, Map<String, String> closureInfo) {
 	}
 
 	/** What is frozen on a reservation. */

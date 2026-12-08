@@ -113,13 +113,15 @@ Response: `{ items: [ProductResponse], page, size, totalItems, totalPages }`.
   "prices": [
     { "currency": "HTG", "retailPrice": "25000.00", "salePrice": null, "minOrderQuantity": 1, "wholesaleEnabled": true, "wholesaleTiers": [ { "minQuantity": 5, "unitPrice": "23000.00" } ] },
     { "currency": "USD", "retailPrice": "180.00",   "salePrice": null, "minOrderQuantity": 1, "wholesaleEnabled": true, "wholesaleTiers": [ { "minQuantity": 5, "unitPrice": "165.00" } ] } ],
-  "variants": [ { "id": "…", "sku": "…", "axisValues": { "<attributeId>": "<optionId>" }, "retailPrices": [ { "currency": "HTG", "retailPrice": "30000.00" } ], "availability": "IN_STOCK", "availableQuantity": 12 } ],
+  "variants": [ { "id": "…", "sku": "…", "axisValues": { "<attributeId>": "<optionId>" }, "retailPrices": [ { "currency": "HTG", "retailPrice": "30000.00" } ], "availability": "IN_STOCK" } ],
   "images": [ { "id": "…", "url": "https://images.example/product-images/…/….jpg", "alt": {}, "position": 0 } ],
   "attributes": [ { "attributeId": "…", "optionId": "…", "text": null, "number": null } ],
-  "availability": "IN_STOCK", "availableQuantity": 12, "createdAt": "2026-11-16T12:00:00Z" }
+  "availability": "IN_STOCK", "createdAt": "2026-11-16T12:00:00Z" }
 ```
-`availability`: `IN_STOCK`, `LOW_STOCK` (only when the seller set a threshold: no default policy is invented), `OUT_OF_STOCK` (also when there is no stock position), `UNTRACKED_AVAILABLE`. It is computed from the **shared** stock position
-(`onHand - reserved`, never below 0) whatever the currency. `availableQuantity` is the number of units available **now** for tracked stock (for a product with variants: the sum over its available variants) and `null` for untracked stock;
+`availability`: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK` (also when there is no stock position). It is computed from the **shared** stock position
+(`onHand - reserved`, never below 0) whatever the currency. `LOW_STOCK` uses the position's own threshold, else `ana.inventory.public-low-stock-threshold`
+(`ANA_INVENTORY_LOW_STOCK_THRESHOLD`, default 3); untracked stock answers `IN_STOCK`. The exact quantity is **not** published (since be01961, 2026-11-29: no
+`availableQuantity`); staff read it from `/admin/inventory`.
 `onHand` and `reserved` are never returned. Only active prices and variants are returned. Image `url`s are the public bucket URLs.
 
 ## Pickup
@@ -127,11 +129,18 @@ Response: `{ items: [ProductResponse], page, size, totalItems, totalPages }`.
 ### `GET /store/pickup` (public)
 ```json
 { "status": "available", "unavailableMessage": null,
-  "location": { "storeName": "…", "addressLine": "…", "city": "…", "region": "…", "country": "HT", "postalCode": null, "phone": "+509 …", "email": null,
+  "location": { "storeName": "…", "addressLine": "…", "city": "…", "region": "…", "country": "HT", "postalCode": null, "phone": null, "email": null,
                 "additionalLocationInfo": { "fr": "", "ht": "" }, "schedule": [ { "day": 1, "open": true, "from": "09:00", "to": "17:00" } ], "closureInfo": { "fr": "", "ht": "" } },
   "instructions": { "general": {"fr": "", "ht": ""}, "contact": {…}, "accepted": {…}, "ready": {…}, "policy": {…} } }
 ```
-`status`: `available` (location and instructions present), `disabled` (owner's public `unavailableMessage` only), `not_configured` (everything null). Reservations are refused (422 `pickup_disabled` / `pickup_not_configured`) unless it is `available`.
+`status`: `available` (location and instructions present), `disabled` (owner's public `unavailableMessage` only: `location` and `instructions` are `null`, so a
+disabled pickup never publishes an address or instructions), `not_configured` (whatever part was saved, possibly nothing). Reservations are refused (422 `pickup_disabled` /
+`pickup_not_configured`) unless it is `available`.
+
+**Contact privacy (2026-12-08).** `location.phone` and `location.email` are the store's contact details as staff entered them; the public answer returns them as `null`
+unless the owner has approved them as public business information: `ANA_PICKUP_PUBLIC_CONTACT=true` (`ana.pickup.public-contact`, default `false`). Staff still read
+and edit them through `GET/PUT /admin/settings/pickup`. *Planned, not implemented:* separate owner-entered public contact fields (for example a `publicPhone` distinct
+from the internal number) need a schema and contract change that has not been decided; until then the flag is all-or-nothing.
 No pickup window, hold period or policy is invented: unset means unset.
 
 ### `GET /admin/settings/pickup`, `PUT /admin/settings/pickup` (staff)
@@ -257,7 +266,7 @@ Filters: `q` is the PostgreSQL full-text query of the public search **plus** SKU
 `sort` RELEVANCE (default with `q`)\|NEWEST (default)\|UPDATED\|NAME\|SKU.
 Product body: `{ sku?, slug?, categoryId, name{fr,ht}, description?, brand?, unit (UNIT\|PAIR\|PACK\|BOX\|SET\|METER\|KILOGRAM), unitNote?, status?, prices: [{ currency, retail, sale?, minOrderQuantity?, wholesaleEnabled?, tiers: [{ minQuantity, unitPrice }], active? }],
 variants: [{ id?, sku, active?, position?, axisValues: { <attributeId>: <optionId> }, retailOverrides?: { HTG?: "…", USD?: "…" } }], attributes: [{ attributeId, optionId \| text \| number }] }` - amounts are decimal text; **each currency has its own price block** (a currency without a price is simply not sold in it);
-a missing `slug` is derived from the name (numbered when taken). Detail adds `{ id, version, createdAt, updatedAt, images[{id,url,alt,position}], stock{ onHand, reserved, available, hasUntrackedPosition, state, positions[…] } }` (stock figures are staff-only; the public API exposes `availableQuantity` only).
+a missing `slug` is derived from the name (numbered when taken). Detail adds `{ id, version, createdAt, updatedAt, images[{id,url,alt,position}], stock{ onHand, reserved, available, hasUntrackedPosition, state, positions[…] } }` (stock figures are staff-only; the public API exposes an availability word only, never a quantity).
 Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required` (publishing); 409 `duplicate_sku` (also against another product's variant SKUs),
 `duplicate_slug`; a published product needs `name.fr` and `name.ht` (422 `required_to_publish`); a variant that has a stock record or reservation lines cannot be removed, only deactivated (409 `variant_in_use`); status lifecycle DRAFT to ACTIVE, ACTIVE to INACTIVE, INACTIVE to ACTIVE
 (409 `invalid_status`); `DELETE` only for a DRAFT without images, stock record or reservation lines (409 `product_in_use`). Reservations already made keep their snapshot whatever happens to the product.

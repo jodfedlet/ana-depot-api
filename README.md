@@ -44,6 +44,7 @@ Flyway creates the schema on startup (`src/main/resources/db/migration`). Hibern
 | `SUPABASE_JWKS_URL` | optional override of `<issuer>/.well-known/jwks.json` (private network, proxy, local stack) |
 | `SUPABASE_JWT_AUDIENCE` | default `authenticated` |
 | `ANA_CORS_ALLOWED_ORIGINS` | comma-separated exact origins of the storefront allowed to call the API from a browser (e.g. `https://www.example.com`); empty = none; wildcards refuse to start |
+| `ANA_PICKUP_PUBLIC_CONTACT` | `false` (default): `GET /api/v1/store/pickup` never publishes the store phone or e-mail. Set `true` only after the owner approves those details as public business information (docs/api.md, "Contact privacy") |
 | `ana.*` (application.yaml) | idempotency retention, outbox batch/backoff/attempts, rate limits per operation, trusted proxies, upload TTL/size/types |
 
 The complete set of explicitly supported environment variables, local defaults, deployment-only settings, and optional integrations is documented in [`.env.example`](.env.example) and the [DEV deployment template](docs/deployment/api.dev.env.template). The API publishes active order terms through `/api/v1/store/policies`; the frontend does not need a matching build variable.

@@ -231,7 +231,12 @@ class AdminProductImageApiIntegrationTest extends ApiTestSupport {
 		var staff = newStaffToken();
 		var image = addImage(product.id().toString(), staff, 2500);
 
-		dispatcher.dispatchOnce();
+		// The test profile turns the background dispatcher off, so earlier classes leave their events PENDING in the shared database (measured in a full run:
+		// 880 ahead of this one), and one cycle claims only the oldest batch. Dispatch (bounded) until this product's event has gone through, instead of
+		// assuming the outbox is empty; the assertions below are unchanged (exactly one event, its type, payload and no storage path).
+		for (int cycle = 0; cycle < 500 && capture.messages.stream().noneMatch(m -> m.aggregateId().equals(product.id())); cycle++) {
+			dispatcher.dispatchOnce();
+		}
 		var events = capture.messages.stream().filter(m -> m.aggregateId().equals(product.id())).toList();
 		assertThat(events).hasSize(1);
 		assertThat(events.getFirst().type()).isEqualTo("product.image.uploaded");

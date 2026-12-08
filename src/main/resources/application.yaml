@@ -191,6 +191,8 @@ ana:
       max-age: ${ANA_MAIL_MAX_AGE:72h}                           # a message older than this is not sent any more (it would no longer be true)
   outbox:
     dispatcher-enabled: true
+  pickup:
+    public-contact: ${ANA_PICKUP_PUBLIC_CONTACT:false}             # publish the store phone/e-mail on GET /store/pickup ONLY after the owner approved them as public (default: not published)
   inventory:
     public-low-stock-threshold: ${ANA_INVENTORY_LOW_STOCK_THRESHOLD:3}  # public "low stock" when the product has no threshold of its own; the count itself is never published
   upload:

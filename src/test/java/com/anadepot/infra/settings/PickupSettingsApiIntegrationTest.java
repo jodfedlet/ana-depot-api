@@ -2,6 +2,9 @@ package com.anadepot.infra.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,7 +55,10 @@ class PickupSettingsApiIntegrationTest extends ApiTestSupport {
 				.andExpect(jsonPath("$.status").value("not_configured"))
 				.andExpect(jsonPath("$.location.storeName").value("Ana Dépôt"))
 				.andExpect(jsonPath("$.location.addressLine").value(""))
-				.andExpect(jsonPath("$.location.phone").value(""))
+				// Requirement change (owner instruction 2026-12-08, F2): the store's phone/e-mail are not published unless approved (ana.pickup.public-contact).
+				// Was `.value("")` (empty, never invented); now absent from the public answer whatever is configured.
+				.andExpect(jsonPath("$.location.phone").doesNotExist())
+				.andExpect(jsonPath("$.location.email").doesNotExist())
 				.andExpect(jsonPath("$.openingHoursAreDefault").value(true))
 				.andExpect(jsonPath("$.instructions.general.fr").isNotEmpty())
 				.andExpect(jsonPath("$.instructions.general.ht").isNotEmpty());
@@ -81,12 +87,24 @@ class PickupSettingsApiIntegrationTest extends ApiTestSupport {
 				.andExpect(jsonPath("$.location.schedule.length()").value(2))
 				.andExpect(jsonPath("$.instructions.general.ht").value("Vini ak referans ou"))
 				.andExpect(jsonPath("$.instructions.policy.fr").isNotEmpty())   // an empty saved policy is filled with the default text
-				.andExpect(jsonPath("$.holdPeriodDays").doesNotExist());              // internal setting, not public
+				.andExpect(jsonPath("$.holdPeriodDays").doesNotExist())               // internal setting, not public
+				// F2 (2026-12-08): the configured phone and e-mail are NOT public by default (staff still see them below)
+				.andExpect(jsonPath("$.location.phone").doesNotExist())
+				.andExpect(jsonPath("$.location.email").doesNotExist())
+				// jsonPath(...).doesNotExist() also passes for a key whose value is null: the raw body must not carry the keys at all
+				.andExpect(content().string(not(containsString("\"phone\"")))).andExpect(content().string(not(containsString("\"email\""))))
+				.andExpect(content().string(not(containsString("+509 0000 0000"))));
+		get("/api/v1/admin/settings/pickup", admin).andExpect(jsonPath("$.location.phone").value("+509 0000 0000"))
+				.andExpect(jsonPath("$.location.email").value("test@example.test"));
 		// disabled: only the owner's public message, never the location
+		// (restores the original expectation of 67aac6d, which 7ddd6d3 had rewritten to match the implementation; owner instruction 2026-12-08, F3)
 		put("/api/v1/admin/settings/pickup", body(false, 0L), admin).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
 		get("/api/v1/store/pickup", null).andExpect(jsonPath("$.status").value("disabled"))
 				.andExpect(jsonPath("$.unavailableMessage.fr").value("Fermé pour travaux (test)"))
-				.andExpect(jsonPath("$.location.addressLine").value("0 Test Street"));
+				.andExpect(jsonPath("$.location").doesNotExist())
+				.andExpect(jsonPath("$.instructions").doesNotExist());
+		// the saved settings are untouched: staff still see the address, and re-enabling publishes it again
+		get("/api/v1/admin/settings/pickup", admin).andExpect(jsonPath("$.location.addressLine").value("0 Test Street"));
 		assertThat(saved).isNotNull();
 	}
 

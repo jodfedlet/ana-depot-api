@@ -25,18 +25,21 @@ public class StoreSettingsServiceImpl implements StoreSettingsService {
 	private final DomainEventRecorder events;
 	private final TransactionBoundary tx;
 	private final Clock clock;
+	/** D6: the approved hold period (days) when the store set none. Only words the default texts; the setting itself stays unset. */
+	private final int defaultHoldDays;
 
-	public StoreSettingsServiceImpl(PickupSettingsRepository settings, AuditRecorder audit, DomainEventRecorder events, TransactionBoundary tx, Clock clock) {
+	public StoreSettingsServiceImpl(PickupSettingsRepository settings, AuditRecorder audit, DomainEventRecorder events, TransactionBoundary tx, Clock clock, int defaultHoldDays) {
 		this.settings = settings;
 		this.audit = audit;
 		this.events = events;
 		this.tx = tx;
 		this.clock = clock;
+		this.defaultHoldDays = defaultHoldDays;
 	}
 
 	@Override
 	public PickupSettings getPickup() {
-		return tx.inTransaction(() -> StoreDefaults.apply(settings.find().orElseGet(PickupSettings::notConfigured)));
+		return tx.inTransaction(() -> StoreDefaults.apply(settings.find().orElseGet(PickupSettings::notConfigured), defaultHoldDays));
 	}
 
 	@Override

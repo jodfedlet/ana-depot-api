@@ -66,8 +66,9 @@ class PickupSettingsApiIntegrationTest extends ApiTestSupport {
 		get("/api/v1/admin/settings/pickup", admin).andExpect(status().isOk())
 				.andExpect(jsonPath("$.enabled").value(true))
 				.andExpect(jsonPath("$.version").doesNotExist())
-				.andExpect(jsonPath("$.holdPeriodDays").value(5))
-				.andExpect(jsonPath("$.effectiveHoldPeriodDays").value(5))
+				// Restored (owner decision 2026-12-08, D6 = 3 days): the WIP commit 7ddd6d3 had rewritten these to 5/5 to match a default filled into the setting.
+				.andExpect(jsonPath("$.holdPeriodDays").doesNotExist())        // the store has set none of its own...
+				.andExpect(jsonPath("$.effectiveHoldPeriodDays").value(3))     // ...so the approved default of three days (D6) applies to newly ready reservations
 				.andExpect(jsonPath("$.openingHoursAreDefault").value(true))
 				.andExpect(jsonPath("$.location.storeName").value("Ana Dépôt"))
 				.andExpect(jsonPath("$.location.addressLine").value(""));

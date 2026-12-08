@@ -271,14 +271,24 @@ class AdminProductApiIntegrationTest extends ApiTestSupport {
 		send(MockMvcRequestBuilders.patch(BASE + "/" + onlyFrenchId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[?(@.field=='name.ht')]").isNotEmpty());
 
+		// SKU stays mandatory (owner decision 2026-12-08; reverts the 7ddd6d3 WIP expectation "published without a SKU"): a DRAFT may be saved without one,
+		// publishing it is refused (422 sku_required) and it stays a draft; editing it to add a SKU makes it publishable; creating it directly ACTIVE without one is refused.
 		var noSku = product(unique("NOSKU"));
 		noSku.remove("sku");
-		var publishedWithoutSku = create(noSku);
-		assertThat(publishedWithoutSku.get("sku").isNull()).isTrue();
-		var activated = JSON.readTree(send(MockMvcRequestBuilders.patch(BASE + "/" + publishedWithoutSku.get("id").asString() + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
-				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-		assertThat(activated.get("status").asString()).isEqualTo("ACTIVE");
-		assertThat(activated.get("sku").isNull()).isTrue();
+		var draftWithoutSku = create(noSku);
+		assertThat(draftWithoutSku.get("sku").isNull()).isTrue();
+		assertThat(draftWithoutSku.get("status").asString()).isEqualTo("DRAFT");
+		var draftId = draftWithoutSku.get("id").asString();
+		send(MockMvcRequestBuilders.patch(BASE + "/" + draftId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
+				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("sku_required"));
+		assertThat(read(draftId).get("status").asString()).isEqualTo("DRAFT");
+		var withSku = product(unique("NOWSKU"), "version", draftWithoutSku.get("version").asInt());
+		put(BASE + "/" + draftId, withSku, staffToken).andExpect(status().isOk()).andExpect(jsonPath("$.sku").value(withSku.get("sku")));
+		send(MockMvcRequestBuilders.patch(BASE + "/" + draftId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
+				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
+		var activeWithoutSku = product(unique("ACTNOSKU"), "status", "ACTIVE");
+		activeWithoutSku.remove("sku");
+		post(BASE, activeWithoutSku, staffToken, null).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("sku_required"));
 
 		var noPriceActive = product(unique("NP"), "prices", List.of(price("HTG", "100.00", "active", false)));
 		send(MockMvcRequestBuilders.patch(BASE + "/" + create(noPriceActive).get("id").asString() + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)

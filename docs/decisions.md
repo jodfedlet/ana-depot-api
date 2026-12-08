@@ -67,6 +67,7 @@ Written for: the shop owner (no technical knowledge assumed). Technical readers:
 ## B. Reservations
 
 ### D6. Reservation hold period (automatic expiry)
+- **Reconfirmed by the owner on 2026-12-08: 3 days, not 5.** The WIP commit `7ddd6d3` (2026-11-29) had changed the default to 5 and filled it into the store's own setting on every read, so the first save of the pickup settings stored 5 as if the owner had chosen it. Corrected on 2026-12-08: the default is 3 in code (`ReservationPolicyProperties`) and in `application.yaml` (`ANA_RESERVATION_HOLD_DAYS`, default 3); an unset store value stays unset (`holdPeriodDays: null`) and resolves to 3 (`effectiveHoldPeriodDays`); saving the settings as read never persists a fallback; an explicit store number is kept. Data written by the WIP behaviour cannot be told apart from an owner's explicit 5: check `store_settings` (pickup `holdPeriodDays`) and the `PICKUP_SETTINGS_CHANGED` audit trail before production, and clear the value only if the owner did not choose it.
 - **STATUS: APPROVED (3 days after ready, reminder 24 h before) and IMPLEMENTED.** The store's own number of days (pickup settings) wins; without one, 3 days. The deadline is fixed when the reservation becomes ready. A background job (every 5 min, safe on several instances) queues the reminder and expires overdue ready reservations: stock released, customer e-mailed, money stays on the ledger, card money shows "refund due". Configuration: `ANA_RESERVATION_HOLD_DAYS`, `ANA_RESERVATION_REMINDER_LEAD`, `ANA_RESERVATION_EXPIRY_INTERVAL`, `ANA_RESERVATION_EXPIRY_ENABLED`.
 - **Why:** reserved stock is unavailable to others; without an expiry a customer who never comes keeps the stock blocked.
 - **Now:** **nothing expires automatically.** The store can set a number of days in the pickup settings, but no job uses it. Staff cancel manually.
@@ -157,6 +158,11 @@ Written for: the shop owner (no technical knowledge assumed). Technical readers:
 - **Recommended default:** accept for launch (images, frames, forms and external scripts are already locked down).
 
 ## E. Words and law
+
+### D22. Product reference (SKU): DECIDED (owner, 2026-12-08)
+- **Decision:** the product SKU stays **mandatory**. Only a DRAFT may be saved without one (it is being prepared); publishing requires it, and a published (ACTIVE or INACTIVE) product always has one. Variant SKUs stay required.
+- **History:** V1 and the domain rule (`sku_required`) enforced this. The WIP commit `7ddd6d3` (2026-11-29) made it optional (V27 dropped the check constraint, the domain check was removed, a test asserted publishing without SKU) and the admin form said "optional, even to publish". Restored on 2026-12-08: domain rule, `V29__product_sku_required_again.sql` (constraint `products_sku_required_unless_draft`, also refuses a blank SKU), admin publish checklist and wording.
+- **Data:** V29 never invents or changes a SKU. If a published product has no SKU, the migration stops with the product ids and changes nothing; give each its real SKU (or move it back to DRAFT) and deploy again. Run the read-only pre-deploy check in `docs/migration/report.md` (web repository) on each database first.
 
 ### D18. Legal pages and terms
 - **Now:** privacy, returns and terms pages are placeholders; the terms version label must be set and match in both applications before reservations work.

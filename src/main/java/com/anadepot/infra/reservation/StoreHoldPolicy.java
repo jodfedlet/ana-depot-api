@@ -5,7 +5,7 @@ import com.anadepot.core.settings.service.StoreSettingsService;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
 
-/** The hold period is the store's own setting (pickup settings, days) or, when it set none, five days. */
+/** The hold period is the store's own setting (pickup settings, days) or, when it set none, the approved default (D6: three days, {@code ANA_RESERVATION_HOLD_DAYS}). */
 @Component
 class StoreHoldPolicy implements HoldPolicy {
 

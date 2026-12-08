@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * A ready reservation is held for pickup (the store's setting, else five days), the customer is reminded 24 h before the deadline, and after the deadline the system
+ * D6 (owner-approved): a ready reservation is held for pickup (the store's setting, else three days), the customer is reminded 24 h before the deadline, and after the deadline the system
  * expires it: stock is released, the customer is told, money already received stays on the ledger.
  */
 class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
@@ -53,12 +53,12 @@ class ReservationExpiryIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void theDeadlineIsReadyTimePlusTheStoresHoldPeriodOrTheDefaultFiveDays() {
-		withHold(null);                                                                        // no store number: the default is five days
+	void theDeadlineIsReadyTimePlusTheStoresHoldPeriodOrTheApprovedThreeDays() {
+		withHold(null);                                                                        // no store number: the approved default, three days (restored; 7ddd6d3 had made it five)
 		var product = stockedMattress(20);
 		var before = Instant.now();
 		var ready = reservations.markReady(confirmed(product, 1).id(), staff, null, null);
-		assertThat(ready.expiresAt()).isBetween(before.plus(Duration.ofDays(5)).minusSeconds(5), Instant.now().plus(Duration.ofDays(5)).plusSeconds(5));
+		assertThat(ready.expiresAt()).isBetween(before.plus(Duration.ofDays(3)).minusSeconds(5), Instant.now().plus(Duration.ofDays(3)).plusSeconds(5));
 
 		withHold(8);                                                                           // the store's own number wins
 		var later = Instant.now();

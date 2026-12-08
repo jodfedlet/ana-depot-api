@@ -141,10 +141,10 @@ disabled pickup never publishes an address or instructions), `not_configured` (w
 unless the owner has approved them as public business information: `ANA_PICKUP_PUBLIC_CONTACT=true` (`ana.pickup.public-contact`, default `false`). Staff still read
 and edit them through `GET/PUT /admin/settings/pickup`. *Planned, not implemented:* separate owner-entered public contact fields (for example a `publicPhone` distinct
 from the internal number) need a schema and contract change that has not been decided; until then the flag is all-or-nothing.
-No pickup window, hold period or policy is invented: unset means unset.
+No pickup window or policy is invented: unset means unset. An unset hold period (`holdPeriodDays: null`) means the approved default applies (D6: 3 days, `ANA_RESERVATION_HOLD_DAYS`); it is never written into the setting.
 
 ### `GET /admin/settings/pickup`, `PUT /admin/settings/pickup` (staff)
-`PickupSettings`: `{ enabled, unavailableMessage, location, instructions, holdPeriodDays, version, updatedAt, updatedBy }`. `version` is `null` until the first save; the PUT must echo the version it loaded (stale: 409 `concurrent_update`).
+`PickupSettings`: `{ enabled, unavailableMessage, location, instructions, holdPeriodDays, effectiveHoldPeriodDays, version, updatedAt, updatedBy, openingHoursAreDefault }`. `holdPeriodDays` is the store's own number (null = none; send null to keep the default); `effectiveHoldPeriodDays` is read-only (ignored on PUT). `version` is `null` until the first save; the PUT must echo the version it loaded (stale: 409 `concurrent_update`).
 Invalid input: 422 `validation_failed` with `errors[{field, code}]` (`required`, `too_long`, `phone_invalid`, `email_invalid`, `country_invalid`, `schedule_one_day`, `time_invalid`, `schedule_hours`, `day_invalid`, `hold_period_invalid`). Audited; an outbox event is recorded.
 
 ## Reservations
@@ -179,7 +179,7 @@ variants (`variant_required`, `variant_unavailable`), pickup available, stock re
 * `lines` are **snapshots**: name, SKU, variant label, unit, unit price, price kind and wholesale tier as they were; later catalog changes never alter them. `pricingKind`: `RETAIL | SALE | WHOLESALE` (`tierMinQuantity` set exactly for `WHOLESALE`).
   Images and slug are not snapshotted: load the product by `productId` (`GET /products/{id}`) when it is still published.
 * `totals` and `balances` have **one entry per currency present**, sorted by currency; `paymentStatus` is `UNPAID | PARTIAL | PAID` (PAID only when every currency is settled). `pickup` is the pickup configuration **as promised at submission**.
-* `status`: `PENDING_REVIEW, CONFIRMED, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED`. `expiresAt` stays `null`: no hold period is decided.
+* `status`: `PENDING_REVIEW, CONFIRMED, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED`. `expiresAt` is set when the reservation becomes READY_FOR_PICKUP: ready time + the store's hold period, else 3 days (D6).
 * `events`: `type` in `SUBMITTED, ACCEPTED, REJECTED (rejectReason: PRODUCT_UNAVAILABLE|INCORRECT_PRODUCT_INFO|QUANTITY_UNAVAILABLE|CANNOT_FULFILL|OTHER), READY_FOR_PICKUP, COLLECTED, CANCELLED (cancelledBy: CUSTOMER|STORE), EXPIRED, NOTE`
   (a note the store marked customer-visible; `note` carries the text). **Never present:** internal notes, staff identities or user ids, ledger entries, payment references, staff-written rejection or cancellation text, customer ids.
 * `canCancel` is true while the reservation is pending review or confirmed (D7): the customer may cancel it online (`POST /reservations/cancel`).
@@ -267,7 +267,7 @@ Filters: `q` is the PostgreSQL full-text query of the public search **plus** SKU
 Product body: `{ sku?, slug?, categoryId, name{fr,ht}, description?, brand?, unit (UNIT\|PAIR\|PACK\|BOX\|SET\|METER\|KILOGRAM), unitNote?, status?, prices: [{ currency, retail, sale?, minOrderQuantity?, wholesaleEnabled?, tiers: [{ minQuantity, unitPrice }], active? }],
 variants: [{ id?, sku, active?, position?, axisValues: { <attributeId>: <optionId> }, retailOverrides?: { HTG?: "…", USD?: "…" } }], attributes: [{ attributeId, optionId \| text \| number }] }` - amounts are decimal text; **each currency has its own price block** (a currency without a price is simply not sold in it);
 a missing `slug` is derived from the name (numbered when taken). Detail adds `{ id, version, createdAt, updatedAt, images[{id,url,alt,position}], stock{ onHand, reserved, available, hasUntrackedPosition, state, positions[…] } }` (stock figures are staff-only; the public API exposes an availability word only, never a quantity).
-Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required` (publishing); 409 `duplicate_sku` (also against another product's variant SKUs),
+Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required`, `sku_required` (publishing; only a DRAFT may lack a SKU); 409 `duplicate_sku` (also against another product's variant SKUs),
 `duplicate_slug`; a published product needs `name.fr` and `name.ht` (422 `required_to_publish`); a variant that has a stock record or reservation lines cannot be removed, only deactivated (409 `variant_in_use`); status lifecycle DRAFT to ACTIVE, ACTIVE to INACTIVE, INACTIVE to ACTIVE
 (409 `invalid_status`); `DELETE` only for a DRAFT without images, stock record or reservation lines (409 `product_in_use`). Reservations already made keep their snapshot whatever happens to the product.
 Audit: `PRODUCT_CREATED|UPDATED|DELETED|ACTIVATED|DEACTIVATED`, `PRODUCT_PRICE_CHANGED`, `PRODUCT_PRICE_REMOVED`, `PRODUCT_STATUS_CHANGED`. Images: the upload endpoints above.
@@ -293,7 +293,7 @@ Movement: `{ id, inventoryItemId, type INITIAL\|ADD\|REDUCE\|RECOUNT\|SALE, delt
 | `POST /admin/reservations/{id}/accept` | | detail |
 | `POST /admin/reservations/{id}/reject` | `{ reason PRODUCT_UNAVAILABLE\|INCORRECT_PRODUCT_INFO\|QUANTITY_UNAVAILABLE\|CANNOT_FULFILL\|OTHER, note? }` (OTHER needs a note) | detail, stock released |
 | `POST /admin/reservations/{id}/start-preparing` | | detail; CONFIRMED -> PREPARING (an optional step: a confirmed order may also go straight to ready). Stock stays held; a MonCash / NatCash payment is unaffected |
-| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (no hold period is configured: null by default) | detail; from CONFIRMED or PREPARING |
+| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (default: ready time + the effective hold period, D6) | detail; from CONFIRMED or PREPARING |
 | `POST /admin/reservations/{id}/collect` | | detail; needs every currency paid (409 `payment_required`); deducts stock |
 | `POST /admin/reservations/{id}/cancel` | `{ reason }` | detail, stock released |
 | `POST /admin/reservations/{id}/notes` | `{ visibility INTERNAL\|CUSTOMER_VISIBLE, body (<= 2000) }` | **201** detail |

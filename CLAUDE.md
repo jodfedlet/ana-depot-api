@@ -32,7 +32,7 @@ SPRING_PROFILES_ACTIVE=local mvn spring-boot:run   # needs SPRING_DATASOURCE_PAS
 ## Business invariants (do not "simplify" these away)
 - ONE product, independent prices per currency (`product_prices`), ONE stock position (`inventory_items`). No `currency` on the product.
 - `Money` = `BigDecimal` + `SupportedCurrency`; cross-currency `plus/minus/compare` throws. No conversion, no exchange rate.
-- Reservation totals/balances/payments are per currency; PAID only when all currencies settled; collection needs PAID.
+- **A reservation uses exactly ONE currency** (HTG or USD; 422 `mixed_currency`, decided 2026-12-09, `ReservationServiceImpl`). Totals/balances/payments stay keyed by currency (one entry); PAID only when settled; collection needs PAID.
 - Ledger/payments/audit/movements are append-only (database triggers). Corrections = reversal/adjustment entries.
 - Retriable writes need an idempotency key (payments, reversals, adjustments, stock adjustments: REQUIRED).
 - Events go through the outbox in the SAME transaction (`DomainEventRecorder`, MANDATORY propagation), delivered at least once.

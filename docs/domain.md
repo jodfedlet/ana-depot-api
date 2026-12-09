@@ -82,6 +82,8 @@ stateDiagram-v2
   (product ACTIVE, price active in that currency, variant valid, minimum order respected) and snapshots the result.
 * **Line snapshot** (`ReservationLine`): product id, variant id, product name & SKU & variant label, selling unit, quantity, currency, applied unit price, pricing kind
   (`RETAIL|SALE|WHOLESALE`), applied wholesale tier (`tierMinQuantity`), line total (= unit × qty, enforced in the domain and by a `CHECK`). Later product/price edits never change a line.
+* **One currency per reservation** (decided 2026-12-09): every line of a reservation has the SAME currency, HTG or USD; a submission mixing them is refused with 422 `mixed_currency`
+  (`ReservationServiceImpl.enforceCurrencyAndGuestCaps`; tested in `ReservationFlowIntegrationTest`, `GuestReservationApiIntegrationTest`). Nothing is converted.
 * **Totals**: `CurrencyTotals` = per-currency sum of line totals (validated against the lines in the constructor; stored in `reservation_totals`, one row per currency).
 * Pickup information is snapshotted as opaque JSON (`pickup_snapshot`): pickup settings are an unbuilt context and its details are undecided.
 * History (`reservation_status_history`, append-only entries with actor kind/user, reason) and notes (`INTERNAL` vs `CUSTOMER_VISIBLE`). Guests need no account (`Actor.guest()`);

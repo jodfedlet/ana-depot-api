@@ -62,7 +62,7 @@ class NotificationContentAssembler {
 			return assembleAccount(n);
 		}
 		var r = reservations.findById(n.reservationId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
-		var locale = "ht".equals(n.locale()) ? "ht" : "fr";
+		var locale = com.anadepot.core.shared.Languages.of(n.locale());
 		var sentence = expectedStatus(n.type());
 		if (sentence != null && r.status() != sentence) {
 			// the message announces a state the reservation is no longer in (for example "ready" after it was already collected): never send a statement that is not true any more
@@ -72,13 +72,13 @@ class NotificationContentAssembler {
 		}
 		var lines = new ArrayList<EmailView.Line>();
 		for (var l : r.lines()) {
-			lines.add(new EmailView.Line(l.productName(), l.variantLabel(), l.quantity(), l.unit().name(), EmailFormat.money(l.unitPrice()), EmailFormat.money(l.lineTotal()), l.pricingKind().name()));
+			lines.add(new EmailView.Line(l.productName(), l.variantLabel(), l.quantity(), l.unit().name(), EmailFormat.money(l.unitPrice(), locale), EmailFormat.money(l.lineTotal(), locale), l.pricingKind().name()));
 		}
 		var totals = new ArrayList<EmailView.Total>();
-		r.totals().amounts().stream().sorted(java.util.Comparator.comparing(m -> m.currency().name())).forEach(m -> totals.add(new EmailView.Total(m.currency().name(), EmailFormat.money(m))));
+		r.totals().amounts().stream().sorted(java.util.Comparator.comparing(m -> m.currency().name())).forEach(m -> totals.add(new EmailView.Total(m.currency().name(), EmailFormat.money(m, locale))));
 		var balances = new ArrayList<EmailView.Balance>();
 		r.balances().values().stream().sorted(java.util.Comparator.comparing(b -> b.total().currency().name()))
-				.forEach(b -> balances.add(new EmailView.Balance(b.total().currency().name(), EmailFormat.money(b.total()), EmailFormat.money(b.paid()), EmailFormat.money(b.due()), !b.due().isPositive())));
+				.forEach(b -> balances.add(new EmailView.Balance(b.total().currency().name(), EmailFormat.money(b.total(), locale), EmailFormat.money(b.paid(), locale), EmailFormat.money(b.due(), locale), !b.due().isPositive())));
 
 		var pickupSettings = settings.getPickup();
 		var pickup = pickupOf(r, locale);
@@ -91,7 +91,7 @@ class NotificationContentAssembler {
 			if (v.reversed()) {
 				continue;   // a corrected payment is not shown as money received
 			}
-			var p = new EmailView.Payment(v.payment().amount().currency().name(), EmailFormat.money(v.payment().amount()), methodKey(v.payment().method()), EmailFormat.date(v.payment().receivedAt(), locale));
+			var p = new EmailView.Payment(v.payment().amount().currency().name(), EmailFormat.money(v.payment().amount(), locale), methodKey(v.payment().method()), EmailFormat.date(v.payment().receivedAt(), locale));
 			paymentList.add(p);
 			if (n.paymentId() != null && n.paymentId().equals(v.payment().id())) {
 				payment = p;
@@ -103,17 +103,18 @@ class NotificationContentAssembler {
 		EmailView.Attempt attempt = null;
 		if (n.attemptId() != null && !n.type().isManualPayment()) {
 			var a = attempts.find(n.attemptId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
-			attempt = new EmailView.Attempt(a.amount().currency().name(), EmailFormat.money(a.amount()));
+			attempt = new EmailView.Attempt(a.amount().currency().name(), EmailFormat.money(a.amount(), locale));
 		}
 		var pickupOpen = pickupSettings.availability() == PickupSettings.Availability.AVAILABLE;
 		var cardAvailable = pickupOpen && online.availability() == CheckoutGateway.Availability.AVAILABLE && !online.availableCurrencies().isEmpty();
 		var base = mail.webBaseUrl() == null ? "" : mail.webBaseUrl().strip().replaceAll("/+$", "");
-		var trackUrl = base.isEmpty() ? null : base + "/" + locale + "/reservations";
+		// the site has one address per page: `lang` tells it which language this message was written in
+		var trackUrl = base.isEmpty() ? null : base + "/reservations?lang=" + locale;
 		var firstName = r.contact().firstName() == null ? "" : r.contact().firstName().strip();
 		var view = new EmailView(locale, r.reference(), firstName, EmailFormat.date(r.createdAt(), locale), lines, totals, balances, pickup, trackUrl, reasonKey(n.type(), r), paymentList, payment,
 				attempt, cardAvailable, pickupOpen, support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
 		if (n.type().isManualPayment()) {
-			view = view.withManual(manualSection(n, r));
+			view = view.withManual(manualSection(n, r, locale));
 		}
 		return new Assembled(view, r.contact().email());
 	}
@@ -122,7 +123,7 @@ class NotificationContentAssembler {
 	 * A MonCash / NatCash message is built from the history EVENT it announces (reason as recorded then) and the payment's own snapshot (method, amount, the number the customer was shown).
 	 * It never depends on the payment's CURRENT state: a rejection is still reported if the customer already sent a new receipt. It never prints a reason where the type does not carry one.
 	 */
-	private EmailView.ManualPayment manualSection(Notification n, Reservation r) {
+	private EmailView.ManualPayment manualSection(Notification n, Reservation r, String locale) {
 		var event = manualPayments.findEvent(n.attemptId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
 		var payment = manualPayments.find(event.manualPaymentId()).filter(p -> p.reservationId().equals(r.id())).orElseThrow(() -> new MailFailure("data_missing", true, null));
 		boolean instructions = n.type() == NotificationType.MANUAL_PAYMENT_INSTRUCTIONS;
@@ -130,7 +131,7 @@ class NotificationContentAssembler {
 		if (instructions && payment.status() == com.anadepot.core.payment.model.ManualPaymentStatus.CANCELLED) {
 			throw new MailFailure("state_changed", true, null);   // the reservation ended before the customer could use these instructions
 		}
-		return new EmailView.ManualPayment(methodKey(payment.method()), EmailFormat.money(payment.expected()), instructions ? EmailFormat.phone(payment.recipientPhone()) : null,
+		return new EmailView.ManualPayment(methodKey(payment.method()), EmailFormat.money(payment.expected(), locale), instructions ? EmailFormat.phone(payment.recipientPhone()) : null,
 				reason ? event.reason() : null, payment.resubmissionAllowed());
 	}
 
@@ -140,7 +141,7 @@ class NotificationContentAssembler {
 	 */
 	private Assembled assembleAccount(Notification n) {
 		var account = accounts.find(n.accountId()).orElseThrow(() -> new MailFailure("data_missing", true, null));
-		var locale = "ht".equals(n.locale()) ? "ht" : "fr";
+		var locale = com.anadepot.core.shared.Languages.of(n.locale());
 		String roleKey = null;
 		String path = "/account";
 		if (n.type() == NotificationType.STAFF_WELCOME || n.type() == NotificationType.ADMIN_WELCOME) {
@@ -149,7 +150,7 @@ class NotificationContentAssembler {
 			path = "/admin";
 		}
 		var base = mail.webBaseUrl() == null ? "" : mail.webBaseUrl().strip().replaceAll("/+$", "");
-		var action = base.isEmpty() ? null : base + "/" + locale + path;
+		var action = base.isEmpty() ? null : base + path + "?lang=" + locale;
 		var pickup = settings.getPickup();
 		var location = pickup.availability() == PickupSettings.Availability.AVAILABLE ? pickup.location() : null;
 		var support = new EmailView.Support(location == null ? null : location.email(), location == null ? null : location.phone());
@@ -213,7 +214,7 @@ class NotificationContentAssembler {
 			for (var d : days) {
 				if (d instanceof Map<?, ?> dm && dm.get("day") instanceof Number num) {
 					var open = Boolean.TRUE.equals(dm.get("open"));
-					hours.add(EmailFormat.day(num.intValue(), locale) + " : " + (open ? str(dm.get("from")) + " – " + str(dm.get("to")) : ("ht".equals(locale) ? "Fèmen" : "Fermé")));
+					hours.add(EmailFormat.day(num.intValue(), locale) + " : " + (open ? str(dm.get("from")) + " – " + str(dm.get("to")) : ("ht".equals(locale) ? "Fèmen" : "en".equals(locale) ? "Closed" : "Fermé")));
 				}
 			}
 		}

@@ -90,7 +90,10 @@ class ApplicationContextApiIntegrationTest extends ReservationHttpSupport {
 	void preferencesAreValidatedAndNeedASignedInUser() throws Exception {
 		put("/api/v1/me/preferences", Map.of("currency", "USD"), null).andExpect(status().isUnauthorized());
 		var token = token(UUID.randomUUID());
-		put("/api/v1/me/preferences", Map.of("currency", "EUR", "locale", "en"), token).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors.length()").value(2));
+		put("/api/v1/me/preferences", Map.of("currency", "EUR", "locale", "de"), token).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors.length()").value(2));
+		// English is a supported language: stored (V31 widens the column's check) and read back
+		put("/api/v1/me/preferences", Map.of("locale", "en"), token).andExpect(status().isOk());
+		get("/api/v1/me", token).andExpect(jsonPath("$.preferences.locale").value("en"));
 		// a body cannot carry a status: the field is ignored and the account stays active
 		put("/api/v1/me/preferences", Map.of("currency", "USD", "status", "SUSPENDED", "accountStatus", "SUSPENDED"), token).andExpect(status().isOk());
 		get("/api/v1/me", token).andExpect(jsonPath("$.accountStatus").value("ACTIVE"));

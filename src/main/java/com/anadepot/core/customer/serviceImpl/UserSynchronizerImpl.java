@@ -109,7 +109,7 @@ public class UserSynchronizerImpl implements UserSynchronizer {
 
 	/** The person's language, or the default (French) when they have not chosen one. */
 	private static String locale(AccountIdentity account) {
-		return "ht".equals(account.preferredLocale()) ? "ht" : "fr";
+		return com.anadepot.core.shared.Languages.of(account.preferredLocale());
 	}
 
 	/** Display only: control characters removed, whitespace collapsed, capped; empty = none. */

@@ -249,7 +249,7 @@ For behavior that must remain stable across implementations, preserve explicit b
 - Amounts of different currencies are never added, compared or converted. There is no exchange rate anywhere.
 - Stock is shared by every currency: `available = onHand - reserved`, open reservations hold stock, collection deducts it.
 - A reservation snapshots product name, variant, unit, quantity, currency, applied unit price, pricing kind and wholesale tier; later catalog changes never alter it.
-- A reservation has one total per currency. A payment settles only its own currency. The reservation is paid only when every currency is settled, and collection requires it.
+- A reservation uses exactly one currency, HTG or USD (a mixed submission is refused with `mixed_currency`; decided 2026-12-09). Its total is in that currency. A payment settles only its own currency. The reservation is paid only when its balance is settled, and collection requires it.
 - Financial history is append-only: corrections are reversal or adjustment entries, never edits.
 - Authorization is determined by server-side staff membership, not by token claims, metadata or UI visibility. Users without explicit staff membership never receive staff access.
 - Guests can browse, add to a cart and reserve without an account.

@@ -24,6 +24,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `GET /api/v1/products/search` | public | `catalog.search` | same use case; always the search operation |
 | `GET /api/v1/products/{idOrSlug}` | public | `catalog.read` | one active product |
 | `GET /api/v1/store/pickup` | public | none | pickup availability and details |
+| `GET /api/v1/store/policies` | public | none | `{ termsVersion, termsUrl, termsRequired, payAtPickup, onlineCardEnabled, pendingReviewHours, guestMaxUnits }`: the order terms in force (`termsRequired` = the server refuses an order that does not accept them; nothing published = nothing required), payment at pickup, whether Stripe is switched on, and the reservation limits |
 | `POST /api/v1/reservations` | public (token optional) | `reservation.submit` | create a reservation (**Idempotency-Key required**) |
 | `POST /api/v1/reservations/lookup` | public | `reservation.lookup` + `reservation.lookup.reference` | find a reservation by reference + phone |
 | `GET /api/v1/me` | any valid token, including a suspended account | `account.read` | application context: identity, `accountStatus`, `profile`, `preferences`, `capabilities`, staff facts (see [auth.md](auth.md)) |
@@ -32,6 +33,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `GET /api/v1/me/profile`, `PUT /api/v1/me/profile` | active account | `account.read` / `account.write` | own customer profile |
 | `GET /api/v1/me/reservations`, `GET /api/v1/me/reservations/{id}` | active account | `account.read` | own reservations only |
 | `GET /api/v1/admin/settings/pickup`, `PUT /api/v1/admin/settings/pickup` | staff | `admin.write` (PUT) | pickup configuration |
+| `GET/PUT/DELETE /api/v1/admin/settings/terms` | staff `SETTINGS_MANAGE` (Owner) | `admin.write` (writes) | order terms: `{ version, url, published, source (STORE, CONFIGURATION or NONE), storedVersion, updatedAt }`. `PUT { version, url, storedVersion }` publishes (new orders record this version and must accept it); `DELETE ?storedVersion=` unpublishes (customers are not asked, ordering is not blocked); a stale `storedVersion` is 409 `concurrent_update` |
 | `GET /api/v1/admin/notifications`, `GET .../summary`, `POST .../{id}/retry` | staff | `admin.write` (retry) | customer e-mail log, status counts and the retry of a message that gave up (see "Customer e-mail notifications") |
 | `/api/v1/admin/staff` (GET, PUT `/{userId}`), `/api/v1/admin/staff/invitations` (GET, POST, DELETE `/{id}`) | staff | `admin.write` (writes) | team members and one-time invitations (see "Team") |
 | `POST /api/v1/admin/catalog/search/reindex` | staff | `admin.reindex` | rebuild the search index |
@@ -380,3 +382,125 @@ A request without the permission is `403 forbidden`. `/admin/me/recovery-codes` 
 ## Concurrency
 Stock: `SELECT ... FOR UPDATE` on the inventory rows in a stable order inside the reservation transaction (ADR 0009); losers get 409 `insufficient_stock` (tested over HTTP with simultaneous requests for the last units across both currencies). Optimistic `version` columns
 guard admin edits (409 `concurrent_update`; tested with simultaneous requests: exactly one wins). Reservation transitions and payments lock the reservation row (`FOR UPDATE`): of simultaneous accept/reject calls exactly one succeeds. Unique constraints back idempotency, SKUs and customer identities.
+
+## Endpoint index (checked)
+
+Every operation the application serves under `/api/v1`, exactly once. `OpenApiContractIntegrationTest` compares this list with the OpenAPI document generated
+from the controllers, in both directions: an endpoint added, removed or renamed without updating this index fails the build. The sections above describe
+each endpoint (some group several under one heading); the browser client's use of them is checked by `npm run test:contract` in ../ana-depot-web.
+
+<!-- endpoint-index:start -->
+| Operation |
+|---|
+| `GET /api/v1/admin/alerts` |
+| `POST /api/v1/admin/alerts/acknowledge-all` |
+| `GET /api/v1/admin/alerts/count` |
+| `POST /api/v1/admin/alerts/{id}/acknowledge` |
+| `POST /api/v1/admin/catalog/search/reindex` |
+| `GET /api/v1/admin/categories` |
+| `POST /api/v1/admin/categories` |
+| `PUT /api/v1/admin/categories/order` |
+| `GET /api/v1/admin/categories/{id}` |
+| `PUT /api/v1/admin/categories/{id}` |
+| `PATCH /api/v1/admin/categories/{id}/active` |
+| `GET /api/v1/admin/categories/{id}/products` |
+| `POST /api/v1/admin/categories/{id}/products/move` |
+| `GET /api/v1/admin/customers` |
+| `GET /api/v1/admin/customers/{id}` |
+| `PUT /api/v1/admin/customers/{id}` |
+| `PUT /api/v1/admin/customers/{id}/account-status` |
+| `GET /api/v1/admin/inventory` |
+| `POST /api/v1/admin/inventory` |
+| `GET /api/v1/admin/inventory/{id}` |
+| `POST /api/v1/admin/inventory/{id}/adjustments` |
+| `GET /api/v1/admin/inventory/{id}/movements` |
+| `PATCH /api/v1/admin/inventory/{id}/threshold` |
+| `GET /api/v1/admin/manual-payments` |
+| `GET /api/v1/admin/manual-payments/awaiting-count` |
+| `GET /api/v1/admin/manual-payments/{id}` |
+| `POST /api/v1/admin/manual-payments/{id}/confirm` |
+| `GET /api/v1/admin/manual-payments/{id}/receipts/{receiptId}/content` |
+| `POST /api/v1/admin/manual-payments/{id}/reject` |
+| `POST /api/v1/admin/manual-payments/{id}/request-resubmission` |
+| `POST /api/v1/admin/manual-payments/{id}/start-review` |
+| `GET /api/v1/admin/me/recovery-codes` |
+| `POST /api/v1/admin/me/recovery-codes` |
+| `GET /api/v1/admin/notifications` |
+| `GET /api/v1/admin/notifications/summary` |
+| `POST /api/v1/admin/notifications/{id}/retry` |
+| `GET /api/v1/admin/payment-attempts` |
+| `GET /api/v1/admin/payments` |
+| `GET /api/v1/admin/payments/{id}` |
+| `POST /api/v1/admin/payments/{id}/reversal` |
+| `GET /api/v1/admin/products` |
+| `POST /api/v1/admin/products` |
+| `GET /api/v1/admin/products/{id}` |
+| `PUT /api/v1/admin/products/{id}` |
+| `DELETE /api/v1/admin/products/{id}` |
+| `PATCH /api/v1/admin/products/{id}/status` |
+| `GET /api/v1/admin/products/{productId}/images` |
+| `PUT /api/v1/admin/products/{productId}/images/order` |
+| `POST /api/v1/admin/products/{productId}/images/uploads` |
+| `POST /api/v1/admin/products/{productId}/images/uploads/{uploadId}/complete` |
+| `DELETE /api/v1/admin/products/{productId}/images/{imageId}` |
+| `GET /api/v1/admin/reports/overview` |
+| `GET /api/v1/admin/reports/payments` |
+| `GET /api/v1/admin/reports/products` |
+| `GET /api/v1/admin/reports/reservations` |
+| `GET /api/v1/admin/reports/sales` |
+| `GET /api/v1/admin/reports/stock` |
+| `GET /api/v1/admin/reservations` |
+| `GET /api/v1/admin/reservations/{id}` |
+| `POST /api/v1/admin/reservations/{id}/accept` |
+| `POST /api/v1/admin/reservations/{id}/cancel` |
+| `POST /api/v1/admin/reservations/{id}/collect` |
+| `POST /api/v1/admin/reservations/{id}/notes` |
+| `POST /api/v1/admin/reservations/{id}/ready` |
+| `POST /api/v1/admin/reservations/{id}/reject` |
+| `POST /api/v1/admin/reservations/{id}/start-preparing` |
+| `GET /api/v1/admin/reservations/{reservationId}/ledger` |
+| `POST /api/v1/admin/reservations/{reservationId}/payment-adjustments` |
+| `GET /api/v1/admin/reservations/{reservationId}/payments` |
+| `POST /api/v1/admin/reservations/{reservationId}/payments` |
+| `GET /api/v1/admin/reservations/{reservationId}/reconciliation` |
+| `GET /api/v1/admin/settings/payment-methods` |
+| `PUT /api/v1/admin/settings/payment-methods/{method}` |
+| `DELETE /api/v1/admin/settings/payment-methods/{method}` |
+| `GET /api/v1/admin/settings/pickup` |
+| `PUT /api/v1/admin/settings/pickup` |
+| `GET /api/v1/admin/settings/terms` |
+| `PUT /api/v1/admin/settings/terms` |
+| `DELETE /api/v1/admin/settings/terms` |
+| `GET /api/v1/admin/staff` |
+| `GET /api/v1/admin/staff/invitations` |
+| `POST /api/v1/admin/staff/invitations` |
+| `DELETE /api/v1/admin/staff/invitations/{id}` |
+| `PUT /api/v1/admin/staff/{userId}` |
+| `PUT /api/v1/admin/staff/{userId}/role` |
+| `GET /api/v1/categories` |
+| `GET /api/v1/categories/{slug}` |
+| `GET /api/v1/me` |
+| `PUT /api/v1/me/preferences` |
+| `GET /api/v1/me/profile` |
+| `PUT /api/v1/me/profile` |
+| `GET /api/v1/me/reservations` |
+| `GET /api/v1/me/reservations/{id}` |
+| `POST /api/v1/me/staff-invitation` |
+| `POST /api/v1/me/staff-recovery/redeem` |
+| `GET /api/v1/products` |
+| `GET /api/v1/products/search` |
+| `GET /api/v1/products/{idOrSlug}` |
+| `POST /api/v1/reservations` |
+| `POST /api/v1/reservations/cancel` |
+| `POST /api/v1/reservations/lookup` |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipt` |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` |
+| `POST /api/v1/reservations/{reference}/manual-payment/status` |
+| `POST /api/v1/reservations/{reference}/payments/checkout-session` |
+| `POST /api/v1/reservations/{reference}/payments/status` |
+| `GET /api/v1/store/payment-options` |
+| `GET /api/v1/store/pickup` |
+| `GET /api/v1/store/policies` |
+| `POST /api/v1/webhooks/stripe` |
+| `POST /api/v1/webhooks/supabase/auth` |
+<!-- endpoint-index:end -->

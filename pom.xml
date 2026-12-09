@@ -157,6 +157,13 @@
 			<version>2.1.4</version>
 			<scope>test</scope>
 		</dependency>
+		<!-- HTTP double of the Stripe API for the adapter test (StripeCheckoutGatewayHttpTest); the shaded jar keeps its Jetty away from the application's classpath -->
+		<dependency>
+			<groupId>org.wiremock</groupId>
+			<artifactId>wiremock-standalone</artifactId>
+			<version>3.13.2</version>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-postgresql</artifactId>
@@ -170,7 +177,69 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+			<!-- Measured coverage: target/site/jacoco/jacoco.xml after `verify`. The gate (../ana-depot-web/testing/coverage-gate.mjs) compares the measured ratios with the recorded floor; no class is excluded to reach it. -->
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<version>0.8.16</version>
+				<executions>
+					<execution>
+						<id>prepare-agent</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>report</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
 		</plugins>
 	</build>
+	<!-- Test selection (npm run test:unit / test:integration in ../ana-depot-web, docs/testing/api.md). No profile = every test (mvn test / verify, unchanged).
+	     Integration = the classes that start Spring with a real PostgreSQL (Testcontainers), MinIO or GreenMail: every *IntegrationTest plus the two container-backed
+	     classes whose names predate the convention. Unit = everything else (no container, no Docker). -->
+	<profiles>
+		<profile>
+			<id>test-unit</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<excludes>
+								<exclude>**/*IntegrationTest.java</exclude>
+								<exclude>**/CatalogSearchPerformanceTest.java</exclude>
+								<exclude>**/RequestLoggingAndErrorContractTest.java</exclude>
+							</excludes>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+		<profile>
+			<id>test-integration</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-surefire-plugin</artifactId>
+						<configuration>
+							<includes>
+								<include>**/*IntegrationTest.java</include>
+								<include>**/CatalogSearchPerformanceTest.java</include>
+								<include>**/RequestLoggingAndErrorContractTest.java</include>
+							</includes>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

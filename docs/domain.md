@@ -28,7 +28,7 @@ erDiagram
 ```
 * **Categories define attributes** (`AttributeDefinition`: key, localized label, type `CHOICE|TEXT|NUMBER`, unit, required, filterable, variant axis, order, active,
   options). Only `CHOICE` can be filterable or a variant axis. New categories/attributes need no code change.
-* **Product**: one identity, category, SKU (required unless DRAFT), slug, localized name/description (`LocalizedText`: language code → text, open-ended), selling unit
+* **Product**: one identity, category, SKU (required unless DRAFT: domain `sku_required` + database `products_sku_required_unless_draft`, V29; owner decision 2026-12-08), slug, localized name/description (`LocalizedText`: language code → text, open-ended), selling unit
   (`UNIT PAIR PACK BOX SET METER KILOGRAM`, stored as text, list undecided, **no pack/box conversions**), images (position 0 = primary), attribute values, optional
   variants, status `DRAFT|ACTIVE|INACTIVE`, timestamps. `requirePublishable(category)`: SKU, ≥1 active price, ≥1 active variant if it has variants, all required attributes.
 * **Variant**: belongs to one product, own SKU, active flag, axis values (category CHOICE attributes flagged variant axis), optional own retail price per currency.
@@ -86,7 +86,7 @@ stateDiagram-v2
 * Pickup information is snapshotted as opaque JSON (`pickup_snapshot`): pickup settings are an unbuilt context and its details are undecided.
 * History (`reservation_status_history`, append-only entries with actor kind/user, reason) and notes (`INTERNAL` vs `CUSTOMER_VISIBLE`). Guests need no account (`Actor.guest()`);
   contact details are copied onto the reservation and linked to a `customers` row by phone.
-* Not modelled (undecided): who may do what (roles), hold period, customer-cancellation policy.
+* Hold period: decided (D6, 3 days unless the store sets its own number; reconfirmed 2026-12-08). Roles and customer cancellation: see `docs/decisions.md`.
 
 ## Payments and the ledger (ADR 0001)
 Payment is a **financial record, distinct from reservation status**. `Payment` (immutable): reservation, amount **and currency**, method (`CASH_AT_PICKUP` only), received/recorded time,
@@ -116,6 +116,6 @@ recorded-by user id, reference, note.
 | MonCash/NatCash "soon" | not modelled |
 
 ## Open business decisions
-Wholesale visibility (everyone vs approved accounts); business-wide minimum order; final unit list; pack/box conversion; hold period; real pickup details; notification channel;
+Wholesale visibility (everyone vs approved accounts); business-wide minimum order; final unit list; pack/box conversion; real pickup details; notification channel;
 who may record payments and partial-payment policy; customer cancellation after ready; staff roles/permissions; legal pages; low-stock policy; **overpayment**; reversal/adjustment timing
 (READY only, today); whether product-level ad-hoc variant options are needed.

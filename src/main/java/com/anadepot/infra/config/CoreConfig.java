@@ -176,8 +176,8 @@ class CoreConfig {
 
 	@Bean
 	com.anadepot.core.settings.service.StoreSettingsService storeSettingsService(com.anadepot.core.settings.repository.PickupSettingsRepository repository, AuditRecorder audit,
-			DomainEventRecorder events, TransactionBoundary tx, Clock clock) {
-		return new com.anadepot.core.settings.serviceImpl.StoreSettingsServiceImpl(repository, audit, events, tx, clock);
+			DomainEventRecorder events, TransactionBoundary tx, Clock clock, com.anadepot.infra.reservation.ReservationPolicyProperties reservationPolicy) {
+		return new com.anadepot.core.settings.serviceImpl.StoreSettingsServiceImpl(repository, audit, events, tx, clock, reservationPolicy.defaultHoldDays());
 	}
 
 	@Bean

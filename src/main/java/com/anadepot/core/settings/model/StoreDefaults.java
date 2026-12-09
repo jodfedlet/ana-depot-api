@@ -10,9 +10,6 @@ import java.util.List;
  */
 public final class StoreDefaults {
 
-	/** Used when the store has not chosen a hold period. Newly ready reservations only. */
-	public static final int HOLD_DAYS = 5;
-
 	public static final String STORE_NAME = "Ana Dépôt";
 
 	private StoreDefaults() {
@@ -37,9 +34,19 @@ public final class StoreDefaults {
 	/**
 	 * Fills only what is missing. {@code version == null} means the owner has never saved: pickup is offered as enabled,
 	 * but reservations stay blocked until an address and phone exist ({@link PickupSettings#availability()}).
+	 * <p>
+	 * The hold period is NOT filled: {@code holdPeriodDays} stays the store's own number, or null when it set none, so the admin screen can say that the
+	 * approved default applies and a save never turns the default into a stored number (D6). {@code defaultHoldDays} (the approved default, 3) is only
+	 * used to word the default customer texts with the number of days that actually applies.
 	 */
-	public static PickupSettings apply(PickupSettings stored) {
+	public static PickupSettings apply(PickupSettings stored, int defaultHoldDays) {
+		if (defaultHoldDays < 1) {
+			throw new IllegalArgumentException("defaultHoldDays must be at least 1");
+		}
 		var base = stored == null ? PickupSettings.notConfigured() : stored;
+		int heldDays = base.holdPeriodDays() != null && base.holdPeriodDays() > 0 ? base.holdPeriodDays() : defaultHoldDays;
+		var daysFr = heldDays == 1 ? "1 jour" : heldDays + " jours";
+		var daysHt = heldDays + " jou";
 		var location = base.location();
 		var schedule = location.schedule().isEmpty() ? openingHours() : location.schedule();
 		var filledLocation = new PickupLocation(
@@ -68,17 +75,16 @@ public final class StoreDefaults {
 						"Votre réservation est acceptée. Le magasin prépare les produits et vous écrit lorsqu'ils sont prêts.",
 						"Nou aksepte rezèvasyon ou. Magazen an ap prepare pwodwi yo epi l ap ekri w lè yo pare.")),
 				orDefault(instructions.ready(), text(
-						"Vos produits sont prêts. Vous pouvez venir les retirer pendant les heures d'ouverture. La réservation est conservée cinq jours après ce message.",
-						"Pwodwi yo pare. Ou ka vin pran yo pandan lè magazen an ouvri. Rezèvasyon an kenbe pandan senk jou apre mesaj sa a.")),
+						"Vos produits sont prêts. Vous pouvez venir les retirer pendant les heures d'ouverture. La réservation est conservée " + daysFr + " après ce message.",
+						"Pwodwi yo pare. Ou ka vin pran yo pandan lè magazen an ouvri. Rezèvasyon an kenbe pandan " + daysHt + " apre mesaj sa a.")),
 				orDefault(instructions.policy(), text(
-						"Une réservation prête est conservée cinq jours. Passé ce délai, elle peut expirer et les produits revenir en vente.",
-						"Yon rezèvasyon ki pare kenbe pandan senk jou. Apre sa, li ka ekspire epi pwodwi yo tounen disponib.")));
+						"Une réservation prête est conservée " + daysFr + ". Passé ce délai, elle peut expirer et les produits revenir en vente.",
+						"Yon rezèvasyon ki pare kenbe pandan " + daysHt + ". Apre sa, li ka ekspire epi pwodwi yo tounen disponib.")));
 		boolean enabled = base.version() == null ? true : base.enabled();
 		var unavailable = orDefault(base.unavailableMessage(), text(
 				"Le retrait est temporairement indisponible. Les nouvelles réservations sont suspendues.",
 				"Retrè a pa disponib pou kounye a. Nouvo rezèvasyon yo sispann."));
-		Integer hold = base.holdPeriodDays() == null ? HOLD_DAYS : base.holdPeriodDays();
-		return new PickupSettings(enabled, unavailable, filledLocation, filledInstructions, hold, base.version(), base.updatedAt(), base.updatedBy());
+		return new PickupSettings(enabled, unavailable, filledLocation, filledInstructions, base.holdPeriodDays(), base.version(), base.updatedAt(), base.updatedBy());
 	}
 
 	private static DaySchedule day(int day, boolean open, String from, String to) {

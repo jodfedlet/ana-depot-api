@@ -86,7 +86,7 @@ presigned uploads against MinIO; Data API lockdown (RLS + revoked roles, simulat
 | Catalog | categories + attributes, products, variants, per-currency prices/tiers, SKU rules, price-change audit; **REST: public categories, products, search with filters/availability; staff categories (attribute-safe edits, reorder, move products) and products (per-currency prices, variants, lifecycle, FTS + SKU listing)** | featured rank / "new" flag (none in the model) |
 | Search | PostgreSQL full-text (GIN), accents/plurals/prefix, ranking, filters, reindex endpoint | typo tolerance, synonyms, Creole variant table (needs real vocabulary) |
 | Inventory | shared stock position, adjust (idempotent, audited), movements, row-lock reservation; **staff REST: positions, register, adjust, threshold, movements** | low-stock *policy* (the seller sets thresholds; none is invented), stock valuation (no cost data) |
-| Pickup | settings model + `GET /store/pickup`, staff `GET/PUT /admin/settings/pickup`, snapshot on each reservation | pickup windows/slots, hold period (undecided) |
+| Pickup | settings model + `GET /store/pickup`, staff `GET/PUT /admin/settings/pickup`, snapshot on each reservation | pickup windows/slots (hold period: D6, 3 days unless the store sets its own) |
 | Reservations | **REST: guest submit + lookup**, customer-safe view, account list/detail; terms acknowledgement stored (version + time); **staff REST: list/search/filter, detail, accept/reject/ready/collect/cancel, notes** | customer cancellation (policy undecided), expiry job (no hold period), notifications |
 | Customers & reports | **staff REST: customers (search, per-currency summary, guest correction), reports (overview, sales, payments, products, reservations, stock) - every figure per currency** | roles/permissions for finance data (undecided) |
 | Accounts | `/me`, `/me/profile`, `/me/reservations`; registered customers separate from guests (V9) | verified-claim process to attach past guest reservations to an account |
@@ -99,7 +99,7 @@ presigned uploads against MinIO; Data API lockdown (RLS + revoked roles, simulat
 
 ## Known limitations and open decisions
 See [docs/domain.md](docs/domain.md#open-business-decisions) and each ADR's *Consequences*. Notable: overpayment is accepted (existing storefront
-behavior, undecided); no hold period (`expires_at` null); reversal/adjustment allowed only while a reservation is READY_FOR_PICKUP (conservative,
+behavior, undecided); reversal/adjustment allowed only while a reservation is READY_FOR_PICKUP (conservative,
 undecided); roles/permissions not modelled; unit list and pack/box conversion undecided; variant option axes must be category attributes.
 
 ## Hosted staging

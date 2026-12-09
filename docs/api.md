@@ -24,6 +24,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `GET /api/v1/products/search` | public | `catalog.search` | same use case; always the search operation |
 | `GET /api/v1/products/{idOrSlug}` | public | `catalog.read` | one active product |
 | `GET /api/v1/store/pickup` | public | none | pickup availability and details |
+| `GET /api/v1/store/policies` | public | none | `{ termsVersion, termsUrl, termsRequired, payAtPickup, onlineCardEnabled, pendingReviewHours, guestMaxUnits }`: the order terms in force (`termsRequired` = the server refuses an order that does not accept them; nothing published = nothing required), payment at pickup, whether Stripe is switched on, and the reservation limits |
 | `POST /api/v1/reservations` | public (token optional) | `reservation.submit` | create a reservation (**Idempotency-Key required**) |
 | `POST /api/v1/reservations/lookup` | public | `reservation.lookup` + `reservation.lookup.reference` | find a reservation by reference + phone |
 | `GET /api/v1/me` | any valid token, including a suspended account | `account.read` | application context: identity, `accountStatus`, `profile`, `preferences`, `capabilities`, staff facts (see [auth.md](auth.md)) |
@@ -32,6 +33,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `GET /api/v1/me/profile`, `PUT /api/v1/me/profile` | active account | `account.read` / `account.write` | own customer profile |
 | `GET /api/v1/me/reservations`, `GET /api/v1/me/reservations/{id}` | active account | `account.read` | own reservations only |
 | `GET /api/v1/admin/settings/pickup`, `PUT /api/v1/admin/settings/pickup` | staff | `admin.write` (PUT) | pickup configuration |
+| `GET/PUT/DELETE /api/v1/admin/settings/terms` | staff `SETTINGS_MANAGE` (Owner) | `admin.write` (writes) | order terms: `{ version, url, published, source (STORE, CONFIGURATION or NONE), storedVersion, updatedAt }`. `PUT { version, url, storedVersion }` publishes (new orders record this version and must accept it); `DELETE ?storedVersion=` unpublishes (customers are not asked, ordering is not blocked); a stale `storedVersion` is 409 `concurrent_update` |
 | `GET /api/v1/admin/notifications`, `GET .../summary`, `POST .../{id}/retry` | staff | `admin.write` (retry) | customer e-mail log, status counts and the retry of a message that gave up (see "Customer e-mail notifications") |
 | `/api/v1/admin/staff` (GET, PUT `/{userId}`), `/api/v1/admin/staff/invitations` (GET, POST, DELETE `/{id}`) | staff | `admin.write` (writes) | team members and one-time invitations (see "Team") |
 | `POST /api/v1/admin/catalog/search/reindex` | staff | `admin.reindex` | rebuild the search index |
@@ -141,10 +143,10 @@ disabled pickup never publishes an address or instructions), `not_configured` (w
 unless the owner has approved them as public business information: `ANA_PICKUP_PUBLIC_CONTACT=true` (`ana.pickup.public-contact`, default `false`). Staff still read
 and edit them through `GET/PUT /admin/settings/pickup`. *Planned, not implemented:* separate owner-entered public contact fields (for example a `publicPhone` distinct
 from the internal number) need a schema and contract change that has not been decided; until then the flag is all-or-nothing.
-No pickup window, hold period or policy is invented: unset means unset.
+No pickup window or policy is invented: unset means unset. An unset hold period (`holdPeriodDays: null`) means the approved default applies (D6: 3 days, `ANA_RESERVATION_HOLD_DAYS`); it is never written into the setting.
 
 ### `GET /admin/settings/pickup`, `PUT /admin/settings/pickup` (staff)
-`PickupSettings`: `{ enabled, unavailableMessage, location, instructions, holdPeriodDays, version, updatedAt, updatedBy }`. `version` is `null` until the first save; the PUT must echo the version it loaded (stale: 409 `concurrent_update`).
+`PickupSettings`: `{ enabled, unavailableMessage, location, instructions, holdPeriodDays, effectiveHoldPeriodDays, version, updatedAt, updatedBy, openingHoursAreDefault }`. `holdPeriodDays` is the store's own number (null = none; send null to keep the default); `effectiveHoldPeriodDays` is read-only (ignored on PUT). `version` is `null` until the first save; the PUT must echo the version it loaded (stale: 409 `concurrent_update`).
 Invalid input: 422 `validation_failed` with `errors[{field, code}]` (`required`, `too_long`, `phone_invalid`, `email_invalid`, `country_invalid`, `schedule_one_day`, `time_invalid`, `schedule_hours`, `day_invalid`, `hold_period_invalid`). Audited; an outbox event is recorded.
 
 ## Reservations
@@ -179,7 +181,7 @@ variants (`variant_required`, `variant_unavailable`), pickup available, stock re
 * `lines` are **snapshots**: name, SKU, variant label, unit, unit price, price kind and wholesale tier as they were; later catalog changes never alter them. `pricingKind`: `RETAIL | SALE | WHOLESALE` (`tierMinQuantity` set exactly for `WHOLESALE`).
   Images and slug are not snapshotted: load the product by `productId` (`GET /products/{id}`) when it is still published.
 * `totals` and `balances` have **one entry per currency present**, sorted by currency; `paymentStatus` is `UNPAID | PARTIAL | PAID` (PAID only when every currency is settled). `pickup` is the pickup configuration **as promised at submission**.
-* `status`: `PENDING_REVIEW, CONFIRMED, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED`. `expiresAt` stays `null`: no hold period is decided.
+* `status`: `PENDING_REVIEW, CONFIRMED, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED`. `expiresAt` is set when the reservation becomes READY_FOR_PICKUP: ready time + the store's hold period, else 3 days (D6).
 * `events`: `type` in `SUBMITTED, ACCEPTED, REJECTED (rejectReason: PRODUCT_UNAVAILABLE|INCORRECT_PRODUCT_INFO|QUANTITY_UNAVAILABLE|CANNOT_FULFILL|OTHER), READY_FOR_PICKUP, COLLECTED, CANCELLED (cancelledBy: CUSTOMER|STORE), EXPIRED, NOTE`
   (a note the store marked customer-visible; `note` carries the text). **Never present:** internal notes, staff identities or user ids, ledger entries, payment references, staff-written rejection or cancellation text, customer ids.
 * `canCancel` is true while the reservation is pending review or confirmed (D7): the customer may cancel it online (`POST /reservations/cancel`).
@@ -267,7 +269,7 @@ Filters: `q` is the PostgreSQL full-text query of the public search **plus** SKU
 Product body: `{ sku?, slug?, categoryId, name{fr,ht}, description?, brand?, unit (UNIT\|PAIR\|PACK\|BOX\|SET\|METER\|KILOGRAM), unitNote?, status?, prices: [{ currency, retail, sale?, minOrderQuantity?, wholesaleEnabled?, tiers: [{ minQuantity, unitPrice }], active? }],
 variants: [{ id?, sku, active?, position?, axisValues: { <attributeId>: <optionId> }, retailOverrides?: { HTG?: "…", USD?: "…" } }], attributes: [{ attributeId, optionId \| text \| number }] }` - amounts are decimal text; **each currency has its own price block** (a currency without a price is simply not sold in it);
 a missing `slug` is derived from the name (numbered when taken). Detail adds `{ id, version, createdAt, updatedAt, images[{id,url,alt,position}], stock{ onHand, reserved, available, hasUntrackedPosition, state, positions[…] } }` (stock figures are staff-only; the public API exposes an availability word only, never a quantity).
-Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required` (publishing); 409 `duplicate_sku` (also against another product's variant SKUs),
+Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required`, `sku_required` (publishing; only a DRAFT may lack a SKU); 409 `duplicate_sku` (also against another product's variant SKUs),
 `duplicate_slug`; a published product needs `name.fr` and `name.ht` (422 `required_to_publish`); a variant that has a stock record or reservation lines cannot be removed, only deactivated (409 `variant_in_use`); status lifecycle DRAFT to ACTIVE, ACTIVE to INACTIVE, INACTIVE to ACTIVE
 (409 `invalid_status`); `DELETE` only for a DRAFT without images, stock record or reservation lines (409 `product_in_use`). Reservations already made keep their snapshot whatever happens to the product.
 Audit: `PRODUCT_CREATED|UPDATED|DELETED|ACTIVATED|DEACTIVATED`, `PRODUCT_PRICE_CHANGED`, `PRODUCT_PRICE_REMOVED`, `PRODUCT_STATUS_CHANGED`. Images: the upload endpoints above.
@@ -293,7 +295,7 @@ Movement: `{ id, inventoryItemId, type INITIAL\|ADD\|REDUCE\|RECOUNT\|SALE, delt
 | `POST /admin/reservations/{id}/accept` | | detail |
 | `POST /admin/reservations/{id}/reject` | `{ reason PRODUCT_UNAVAILABLE\|INCORRECT_PRODUCT_INFO\|QUANTITY_UNAVAILABLE\|CANNOT_FULFILL\|OTHER, note? }` (OTHER needs a note) | detail, stock released |
 | `POST /admin/reservations/{id}/start-preparing` | | detail; CONFIRMED -> PREPARING (an optional step: a confirmed order may also go straight to ready). Stock stays held; a MonCash / NatCash payment is unaffected |
-| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (no hold period is configured: null by default) | detail; from CONFIRMED or PREPARING |
+| `POST /admin/reservations/{id}/ready` | `{ expiresAt? }` (default: ready time + the effective hold period, D6) | detail; from CONFIRMED or PREPARING |
 | `POST /admin/reservations/{id}/collect` | | detail; needs every currency paid (409 `payment_required`); deducts stock |
 | `POST /admin/reservations/{id}/cancel` | `{ reason }` | detail, stock released |
 | `POST /admin/reservations/{id}/notes` | `{ visibility INTERNAL\|CUSTOMER_VISIBLE, body (<= 2000) }` | **201** detail |
@@ -380,3 +382,125 @@ A request without the permission is `403 forbidden`. `/admin/me/recovery-codes` 
 ## Concurrency
 Stock: `SELECT ... FOR UPDATE` on the inventory rows in a stable order inside the reservation transaction (ADR 0009); losers get 409 `insufficient_stock` (tested over HTTP with simultaneous requests for the last units across both currencies). Optimistic `version` columns
 guard admin edits (409 `concurrent_update`; tested with simultaneous requests: exactly one wins). Reservation transitions and payments lock the reservation row (`FOR UPDATE`): of simultaneous accept/reject calls exactly one succeeds. Unique constraints back idempotency, SKUs and customer identities.
+
+## Endpoint index (checked)
+
+Every operation the application serves under `/api/v1`, exactly once. `OpenApiContractIntegrationTest` compares this list with the OpenAPI document generated
+from the controllers, in both directions: an endpoint added, removed or renamed without updating this index fails the build. The sections above describe
+each endpoint (some group several under one heading); the browser client's use of them is checked by `npm run test:contract` in ../ana-depot-web.
+
+<!-- endpoint-index:start -->
+| Operation |
+|---|
+| `GET /api/v1/admin/alerts` |
+| `POST /api/v1/admin/alerts/acknowledge-all` |
+| `GET /api/v1/admin/alerts/count` |
+| `POST /api/v1/admin/alerts/{id}/acknowledge` |
+| `POST /api/v1/admin/catalog/search/reindex` |
+| `GET /api/v1/admin/categories` |
+| `POST /api/v1/admin/categories` |
+| `PUT /api/v1/admin/categories/order` |
+| `GET /api/v1/admin/categories/{id}` |
+| `PUT /api/v1/admin/categories/{id}` |
+| `PATCH /api/v1/admin/categories/{id}/active` |
+| `GET /api/v1/admin/categories/{id}/products` |
+| `POST /api/v1/admin/categories/{id}/products/move` |
+| `GET /api/v1/admin/customers` |
+| `GET /api/v1/admin/customers/{id}` |
+| `PUT /api/v1/admin/customers/{id}` |
+| `PUT /api/v1/admin/customers/{id}/account-status` |
+| `GET /api/v1/admin/inventory` |
+| `POST /api/v1/admin/inventory` |
+| `GET /api/v1/admin/inventory/{id}` |
+| `POST /api/v1/admin/inventory/{id}/adjustments` |
+| `GET /api/v1/admin/inventory/{id}/movements` |
+| `PATCH /api/v1/admin/inventory/{id}/threshold` |
+| `GET /api/v1/admin/manual-payments` |
+| `GET /api/v1/admin/manual-payments/awaiting-count` |
+| `GET /api/v1/admin/manual-payments/{id}` |
+| `POST /api/v1/admin/manual-payments/{id}/confirm` |
+| `GET /api/v1/admin/manual-payments/{id}/receipts/{receiptId}/content` |
+| `POST /api/v1/admin/manual-payments/{id}/reject` |
+| `POST /api/v1/admin/manual-payments/{id}/request-resubmission` |
+| `POST /api/v1/admin/manual-payments/{id}/start-review` |
+| `GET /api/v1/admin/me/recovery-codes` |
+| `POST /api/v1/admin/me/recovery-codes` |
+| `GET /api/v1/admin/notifications` |
+| `GET /api/v1/admin/notifications/summary` |
+| `POST /api/v1/admin/notifications/{id}/retry` |
+| `GET /api/v1/admin/payment-attempts` |
+| `GET /api/v1/admin/payments` |
+| `GET /api/v1/admin/payments/{id}` |
+| `POST /api/v1/admin/payments/{id}/reversal` |
+| `GET /api/v1/admin/products` |
+| `POST /api/v1/admin/products` |
+| `GET /api/v1/admin/products/{id}` |
+| `PUT /api/v1/admin/products/{id}` |
+| `DELETE /api/v1/admin/products/{id}` |
+| `PATCH /api/v1/admin/products/{id}/status` |
+| `GET /api/v1/admin/products/{productId}/images` |
+| `PUT /api/v1/admin/products/{productId}/images/order` |
+| `POST /api/v1/admin/products/{productId}/images/uploads` |
+| `POST /api/v1/admin/products/{productId}/images/uploads/{uploadId}/complete` |
+| `DELETE /api/v1/admin/products/{productId}/images/{imageId}` |
+| `GET /api/v1/admin/reports/overview` |
+| `GET /api/v1/admin/reports/payments` |
+| `GET /api/v1/admin/reports/products` |
+| `GET /api/v1/admin/reports/reservations` |
+| `GET /api/v1/admin/reports/sales` |
+| `GET /api/v1/admin/reports/stock` |
+| `GET /api/v1/admin/reservations` |
+| `GET /api/v1/admin/reservations/{id}` |
+| `POST /api/v1/admin/reservations/{id}/accept` |
+| `POST /api/v1/admin/reservations/{id}/cancel` |
+| `POST /api/v1/admin/reservations/{id}/collect` |
+| `POST /api/v1/admin/reservations/{id}/notes` |
+| `POST /api/v1/admin/reservations/{id}/ready` |
+| `POST /api/v1/admin/reservations/{id}/reject` |
+| `POST /api/v1/admin/reservations/{id}/start-preparing` |
+| `GET /api/v1/admin/reservations/{reservationId}/ledger` |
+| `POST /api/v1/admin/reservations/{reservationId}/payment-adjustments` |
+| `GET /api/v1/admin/reservations/{reservationId}/payments` |
+| `POST /api/v1/admin/reservations/{reservationId}/payments` |
+| `GET /api/v1/admin/reservations/{reservationId}/reconciliation` |
+| `GET /api/v1/admin/settings/payment-methods` |
+| `PUT /api/v1/admin/settings/payment-methods/{method}` |
+| `DELETE /api/v1/admin/settings/payment-methods/{method}` |
+| `GET /api/v1/admin/settings/pickup` |
+| `PUT /api/v1/admin/settings/pickup` |
+| `GET /api/v1/admin/settings/terms` |
+| `PUT /api/v1/admin/settings/terms` |
+| `DELETE /api/v1/admin/settings/terms` |
+| `GET /api/v1/admin/staff` |
+| `GET /api/v1/admin/staff/invitations` |
+| `POST /api/v1/admin/staff/invitations` |
+| `DELETE /api/v1/admin/staff/invitations/{id}` |
+| `PUT /api/v1/admin/staff/{userId}` |
+| `PUT /api/v1/admin/staff/{userId}/role` |
+| `GET /api/v1/categories` |
+| `GET /api/v1/categories/{slug}` |
+| `GET /api/v1/me` |
+| `PUT /api/v1/me/preferences` |
+| `GET /api/v1/me/profile` |
+| `PUT /api/v1/me/profile` |
+| `GET /api/v1/me/reservations` |
+| `GET /api/v1/me/reservations/{id}` |
+| `POST /api/v1/me/staff-invitation` |
+| `POST /api/v1/me/staff-recovery/redeem` |
+| `GET /api/v1/products` |
+| `GET /api/v1/products/search` |
+| `GET /api/v1/products/{idOrSlug}` |
+| `POST /api/v1/reservations` |
+| `POST /api/v1/reservations/cancel` |
+| `POST /api/v1/reservations/lookup` |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipt` |
+| `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` |
+| `POST /api/v1/reservations/{reference}/manual-payment/status` |
+| `POST /api/v1/reservations/{reference}/payments/checkout-session` |
+| `POST /api/v1/reservations/{reference}/payments/status` |
+| `GET /api/v1/store/payment-options` |
+| `GET /api/v1/store/pickup` |
+| `GET /api/v1/store/policies` |
+| `POST /api/v1/webhooks/stripe` |
+| `POST /api/v1/webhooks/supabase/auth` |
+<!-- endpoint-index:end -->

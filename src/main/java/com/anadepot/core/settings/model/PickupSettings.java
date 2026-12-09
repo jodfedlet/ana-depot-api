@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 
 /**
  * The store's pickup configuration (the one settings area that has a real model). {@code version} is null until the owner saves it
- * for the first time; {@code holdPeriodDays} is null = no hold/expiration policy (the business has not decided one: no default exists).
+ * for the first time; {@code holdPeriodDays} is the store's own number of days, null = it set none and the approved default applies (D6: 3 days, configured,
+ * never stored here).
  * Rules mirror the storefront's form validation; the server is authoritative.
  */
 public record PickupSettings(boolean enabled, LocalizedText unavailableMessage, PickupLocation location, PickupInstructions instructions,

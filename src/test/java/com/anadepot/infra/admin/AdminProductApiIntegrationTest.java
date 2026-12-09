@@ -125,7 +125,7 @@ class AdminProductApiIntegrationTest extends ApiTestSupport {
 	@Test
 	void validationReportsEveryStructuralIssueAndTheDomainEnforcesPriceRules() throws Exception {
 		post(BASE, Map.of("sku", "bad sku!", "name", Map.of(), "unit", "BANANA", "prices", List.of(Map.of("currency", "EUR", "retail", "abc"), Map.of("currency", "HTG", "retail", "10.005")),
-				"variants", List.of(Map.of("sku", "", "axisValues", Map.of()))), staffToken, null)
+				"variants", List.of(Map.of("sku", "bad sku!", "axisValues", Map.of()))), staffToken, null)
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("validation_failed"))
 				.andExpect(jsonPath("$.errors[?(@.field=='categoryId')]").isNotEmpty()).andExpect(jsonPath("$.errors[?(@.field=='sku')]").isNotEmpty())
 				.andExpect(jsonPath("$.errors[?(@.field=='name')]").isNotEmpty()).andExpect(jsonPath("$.errors[?(@.field=='unit')]").isNotEmpty())
@@ -271,24 +271,21 @@ class AdminProductApiIntegrationTest extends ApiTestSupport {
 		send(MockMvcRequestBuilders.patch(BASE + "/" + onlyFrenchId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.errors[?(@.field=='name.ht')]").isNotEmpty());
 
-		// SKU stays mandatory (owner decision 2026-12-08; reverts the 7ddd6d3 WIP expectation "published without a SKU"): a DRAFT may be saved without one,
-		// publishing it is refused (422 sku_required) and it stays a draft; editing it to add a SKU makes it publishable; creating it directly ACTIVE without one is refused.
+		// The SKU is optional (owner decision 2026-12-09): a product without one is published, either later or directly at creation.
 		var noSku = product(unique("NOSKU"));
 		noSku.remove("sku");
 		var draftWithoutSku = create(noSku);
 		assertThat(draftWithoutSku.get("sku").isNull()).isTrue();
-		assertThat(draftWithoutSku.get("status").asString()).isEqualTo("DRAFT");
 		var draftId = draftWithoutSku.get("id").asString();
 		send(MockMvcRequestBuilders.patch(BASE + "/" + draftId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
-				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("sku_required"));
-		assertThat(read(draftId).get("status").asString()).isEqualTo("DRAFT");
-		var withSku = product(unique("NOWSKU"), "version", draftWithoutSku.get("version").asInt());
-		put(BASE + "/" + draftId, withSku, staffToken).andExpect(status().isOk()).andExpect(jsonPath("$.sku").value(withSku.get("sku")));
-		send(MockMvcRequestBuilders.patch(BASE + "/" + draftId + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)
 				.andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
-		var activeWithoutSku = product(unique("ACTNOSKU"), "status", "ACTIVE");
+		var activeWithoutSku = product(unique("ACTNOSKU"), "status", "ACTIVE",
+				"variants", List.of(Map.of("axisValues", Map.of(fx.sizeAttribute(), fx.sizeS())), Map.of("sku", "", "axisValues", Map.of(fx.sizeAttribute(), fx.sizeM()))));
 		activeWithoutSku.remove("sku");
-		post(BASE, activeWithoutSku, staffToken, null).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("sku_required"));
+		var published = create(activeWithoutSku);
+		assertThat(published.get("sku").isNull()).isTrue();
+		assertThat(published.get("variants").get(0).get("sku").isNull()).isTrue();
+		assertThat(published.get("variants").get(1).get("sku").isNull()).isTrue();
 
 		var noPriceActive = product(unique("NP"), "prices", List.of(price("HTG", "100.00", "active", false)));
 		send(MockMvcRequestBuilders.patch(BASE + "/" + create(noPriceActive).get("id").asString() + "/status").contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"ACTIVE\"}"), staffToken)

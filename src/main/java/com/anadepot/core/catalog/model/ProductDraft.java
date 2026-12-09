@@ -198,11 +198,10 @@ public record ProductDraft(String sku, String slug, UUID categoryId, Map<String,
 			} else {
 				id = UUID.randomUUID();
 			}
-			if (v.sku() == null || v.sku().isBlank()) {
-				issues.add(new FieldIssue(at + ".sku", "required"));
-			} else if (!SKU.matcher(v.sku().strip()).matches()) {
+			var variantSku = v.sku() == null || v.sku().isBlank() ? null : v.sku().strip();
+			if (variantSku != null && !SKU.matcher(variantSku).matches()) {
 				issues.add(new FieldIssue(at + ".sku", "invalid"));
-			} else if (!skus.add(v.sku().strip())) {
+			} else if (variantSku != null && !skus.add(variantSku)) {
 				issues.add(new FieldIssue(at + ".sku", "duplicate"));
 			}
 			var axis = v.axisValues() == null ? Map.<UUID, UUID>of() : v.axisValues();
@@ -234,7 +233,7 @@ public record ProductDraft(String sku, String slug, UUID categoryId, Map<String,
 				issues.add(new FieldIssue(at + ".position", "invalid"));
 			}
 			if (issues.size() == before) {
-				out.add(new ProductVariant(id, v.sku().strip(), v.active() == null || v.active(), v.position() == null ? i : v.position(), axis, overrides));
+				out.add(new ProductVariant(id, variantSku, v.active() == null || v.active(), v.position() == null ? i : v.position(), axis, overrides));
 			}
 		}
 		return out;

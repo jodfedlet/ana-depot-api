@@ -7,6 +7,6 @@ import java.time.Instant;
 public record InventoryPositionView(InventoryItem item, long version, Instant updatedAt, Product product) {
 
 	public String variantSku() {
-		return item.variantId() == null ? null : product.variants().stream().filter(v -> v.id().equals(item.variantId())).map(v -> v.sku()).findFirst().orElse(null);
+		return item.variantId() == null ? null : product.variants().stream().filter(v -> v.id().equals(item.variantId())).findFirst().map(v -> v.sku()).orElse(null);
 	}
 }

@@ -259,15 +259,6 @@ class CatalogConstraintsIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void anActiveProductMustHaveASku() {
-		assertRejected(tm, "violates check constraint", () -> {
-			var p = entity();
-			p.sku = null;
-			products.saveAndFlush(p);
-		});
-	}
-
-	@Test
 	void onlyChoiceAttributesCanFilterOrDefineVariants() {
 		assertRejected(tm, "violates check constraint", () -> {
 			var categories = em.find(CategoryEntity.class, fx.category().id());

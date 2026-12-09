@@ -79,7 +79,7 @@ public class CatalogServiceImpl implements CatalogService {
 				for (var axis : variant.axisValues().entrySet()) {
 					var def = category.attribute(axis.getKey());
 					if (def == null || def.type() != AttributeType.CHOICE || !def.variantAxis() || def.option(axis.getValue()) == null) {
-						throw new DomainRuleViolation("variant_axis_invalid", "Variant " + variant.sku() + " uses an attribute that is not a variant axis of the category");
+						throw new DomainRuleViolation("variant_axis_invalid", "Variant " + variant.id() + " uses an attribute that is not a variant axis of the category");
 					}
 				}
 			}
@@ -169,7 +169,7 @@ public class CatalogServiceImpl implements CatalogService {
 		var variant = product.variant(variantId);
 		var category = categories.findById(product.categoryId()).orElse(null);
 		if (variant == null || category == null) {
-			return variant == null ? "" : variant.sku();
+			return variant == null ? "" : java.util.Objects.toString(variant.sku(), "");
 		}
 		var parts = new java.util.ArrayList<String>();
 		for (var def : category.attributes()) {
@@ -178,7 +178,7 @@ public class CatalogServiceImpl implements CatalogService {
 				parts.add(def.label().in(lang) + ": " + def.option(optionId).label().in(lang));
 			}
 		}
-		return parts.isEmpty() ? variant.sku() : String.join(" \u00b7 ", parts);
+		return parts.isEmpty() ? java.util.Objects.toString(variant.sku(), "") : String.join(" \u00b7 ", parts);
 	}
 
 	@Override

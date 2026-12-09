@@ -7,17 +7,15 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * An optional variant of one product (shoe size + colour, mattress dimensions...). It has its own SKU and its own
- * stock. {@code axisValues} maps a variant-axis attribute to the chosen option. {@code retailOverrides} may give the
+ * An optional variant of one product (shoe size + colour, mattress dimensions...). It may have its own SKU (optional,
+ * {@code null} when not given) and has its own stock. {@code axisValues} maps a variant-axis attribute to the chosen option. {@code retailOverrides} may give the
  * variant its own retail price per currency; a currency without an override uses the product's price.
  */
 public record ProductVariant(UUID id, String sku, boolean active, int position, Map<UUID, UUID> axisValues,
 		Map<SupportedCurrency, Money> retailOverrides) {
 
 	public ProductVariant {
-		if (sku == null || sku.isBlank()) {
-			throw new DomainRuleViolation("variant_sku_required", "A variant needs a SKU");
-		}
+		sku = sku == null || sku.isBlank() ? null : sku.strip();
 		axisValues = Map.copyOf(axisValues);
 		retailOverrides = Map.copyOf(retailOverrides);
 		retailOverrides.forEach((currency, price) -> {

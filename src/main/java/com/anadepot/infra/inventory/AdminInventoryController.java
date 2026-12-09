@@ -1,5 +1,6 @@
 package com.anadepot.infra.inventory;
 
+import com.anadepot.core.catalog.service.CatalogService;
 import com.anadepot.core.inventory.model.InventoryItem;
 import com.anadepot.core.inventory.model.InventoryPositionView;
 import com.anadepot.core.inventory.model.InventoryQuery;
@@ -44,7 +45,7 @@ class AdminInventoryController {
 	record ThresholdRequest(Long version, Integer lowStockThreshold) {
 	}
 
-	record Position(UUID id, UUID productId, UUID variantId, String productSku, Map<String, String> productName, String productStatus, UUID categoryId, String variantSku, boolean tracked,
+	record Position(UUID id, UUID productId, UUID variantId, String productSku, Map<String, String> productName, String productStatus, UUID categoryId, String variantSku, Map<String, String> variantLabel, boolean tracked,
 			Integer onHand, Integer reserved, Integer available, Integer lowStockThreshold, String state, long version, Instant updatedAt) {
 	}
 
@@ -53,8 +54,11 @@ class AdminInventoryController {
 
 	private final InventoryAdminService inventory;
 
-	AdminInventoryController(InventoryAdminService inventory) {
+	private final CatalogService catalog;
+
+	AdminInventoryController(InventoryAdminService inventory, CatalogService catalog) {
 		this.inventory = inventory;
+		this.catalog = catalog;
 	}
 
 	@GetMapping
@@ -62,7 +66,7 @@ class AdminInventoryController {
 			@RequestParam(required = false) UUID categoryId, @RequestParam(required = false) String state, @RequestParam(required = false) String q, @RequestParam(required = false) String sort) {
 		var query = new InventoryQuery(productId, categoryId, QueryParams.enumOf(InventoryItem.StockState.class, state, "state"), q, QueryParams.enumOf(InventoryQuery.Sort.class, sort, "sort"));
 		var result = inventory.list(query, new PageRequest(page, size));
-		return PageResponse.of(result, AdminInventoryController::position);
+		return PageResponse.of(result, this::position);
 	}
 
 	@GetMapping("/{id}")
@@ -114,11 +118,19 @@ class AdminInventoryController {
 		return PageResponse.of(result, AdminInventoryController::movement);
 	}
 
-	private static Position position(InventoryPositionView v) {
+	private Position position(InventoryPositionView v) {
 		var i = v.item();
 		var p = v.product();
-		return new Position(i.id(), i.productId(), i.variantId(), p.sku(), p.name().values(), p.status().name(), p.categoryId(), v.variantSku(), i.tracked(),
+		return new Position(i.id(), i.productId(), i.variantId(), p.sku(), p.name().values(), p.status().name(), p.categoryId(), v.variantSku(), variantLabel(v), i.tracked(),
 				i.tracked() ? i.onHand() : null, i.tracked() ? i.reserved() : null, i.tracked() ? i.available() : null, i.lowStockThreshold(), i.state().name(), v.version(), v.updatedAt());
+	}
+
+	/** A SKU is optional, so a variant without one is named by its options; {@code null} when the SKU (or no variant) already identifies the row. */
+	private Map<String, String> variantLabel(InventoryPositionView v) {
+		if (v.item().variantId() == null || v.variantSku() != null) {
+			return null;
+		}
+		return Map.of("fr", catalog.describeVariant(v.product(), v.item().variantId(), "fr"), "ht", catalog.describeVariant(v.product(), v.item().variantId(), "ht"));
 	}
 
 	private static Movement movement(StockMovement m) {

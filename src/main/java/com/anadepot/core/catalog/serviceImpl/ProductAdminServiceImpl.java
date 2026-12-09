@@ -188,7 +188,7 @@ public class ProductAdminServiceImpl implements ProductAdminService {
 			throw new DomainRuleViolation("duplicate_sku", "SKU already used: " + product.sku());
 		}
 		for (var v : product.variants()) {
-			if (products.skuTaken(v.sku(), id)) {
+			if (v.sku() != null && products.skuTaken(v.sku(), id)) {
 				throw new DomainRuleViolation("duplicate_sku", "SKU already used: " + v.sku());
 			}
 		}
@@ -242,7 +242,7 @@ public class ProductAdminServiceImpl implements ProductAdminService {
 		map.put("unit", p.unit().name());
 		map.put("status", p.status().name());
 		map.put("currencies", p.pricing().all().stream().map(x -> x.currency().name() + (x.active() ? "" : ":inactive")).sorted().toList());
-		map.put("variants", p.variants().stream().map(v -> v.sku() + (v.active() ? "" : ":inactive")).toList());
+		map.put("variants", p.variants().stream().map(v -> java.util.Objects.toString(v.sku(), "-") + (v.active() ? "" : ":inactive")).toList());
 		map.put("attributeValues", p.attributes().size());
 		return map;
 	}

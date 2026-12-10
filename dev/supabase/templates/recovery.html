@@ -4,6 +4,11 @@
 <p>Klike sou lyen an pou w chwazi yon nouvo modpas :</p>
 <p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery">Chanje modpas mwen</a></p>
 <p>Si w pa t mande sa, ou ka inyore mesaj sa a: modpas ou pa chanje.</p>
+{{ else if eq (printf "%v" .Data.locale) "en" }}
+<h2>Reset your password</h2>
+<p>Click the link to choose a new password:</p>
+<p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery">Reset my password</a></p>
+<p>If you did not ask for this, ignore this message: your password does not change.</p>
 {{ else }}
 <h2>Réinitialisez votre mot de passe</h2>
 <p>Cliquez sur le lien pour choisir un nouveau mot de passe :</p>

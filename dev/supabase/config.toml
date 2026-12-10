@@ -207,13 +207,13 @@ otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Server-side token_hash e-mail links (templates are bilingual: they read user_metadata.locale sent at sign-up)
+# Server-side token_hash e-mail links (templates are written in fr, ht and en: they read user_metadata.locale sent at sign-up)
 [auth.email.template.confirmation]
 subject = "Ana Dépôt - Confirmation / Konfimasyon"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Ana Dépôt - Mot de passe / Modpas"
+subject = "Ana Dépôt - Mot de passe / Modpas / Password"
 content_path = "./supabase/templates/recovery.html"
 
 # Use a production-ready SMTP server

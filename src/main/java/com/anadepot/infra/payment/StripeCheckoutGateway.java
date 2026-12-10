@@ -169,19 +169,19 @@ class StripeCheckoutGateway implements CheckoutGateway {
 		if (client == null) {
 			throw new DomainRuleViolation("online_payment_unavailable", "Online payment is not available");
 		}
-		var locale = "ht".equalsIgnoreCase(r.locale()) ? "ht" : "fr";
+		var locale = com.anadepot.core.shared.Languages.of(r.locale() == null ? null : r.locale().toLowerCase(Locale.ROOT));
 		var base = config.returnBaseUrl().strip();
 		var enc = java.net.URLEncoder.encode(r.reservationReference(), java.nio.charset.StandardCharsets.UTF_8);
 		var expiresAt = clock.instant().plus(Duration.ofMinutes(config.checkoutExpirationMinutes()));
 		var minor = r.amount().amount().movePointRight(r.amount().currency().fractionDigits()).longValueExact();
-		var label = ("ht".equals(locale) ? "Rezèvasyon " : "Réservation ") + r.reservationReference();
+		var label = ("ht".equals(locale) ? "Rezèvasyon " : "en".equals(locale) ? "Order " : "Réservation ") + r.reservationReference();
 		var params = SessionCreateParams.builder()
 				.setMode(SessionCreateParams.Mode.PAYMENT)
 				.setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)
 				// Stripe's Adaptive Pricing would show/charge the customer in THEIR currency: an automatic conversion, which this business never does
 				.setAdaptivePricing(SessionCreateParams.AdaptivePricing.builder().setEnabled(false).build())
-				.setSuccessUrl(base + "/" + locale + "/payment/return?reference=" + enc + "&attempt=" + r.attemptId())
-				.setCancelUrl(base + "/" + locale + "/payment/cancelled?reference=" + enc)
+				.setSuccessUrl(base + "/payment/return?reference=" + enc + "&attempt=" + r.attemptId() + "&lang=" + locale)
+				.setCancelUrl(base + "/payment/cancelled?reference=" + enc + "&lang=" + locale)
 				.setClientReferenceId(r.attemptId().toString())
 				.setExpiresAt(expiresAt.getEpochSecond())
 				.putMetadata("attempt_id", r.attemptId().toString())
@@ -189,8 +189,11 @@ class StripeCheckoutGateway implements CheckoutGateway {
 				.addLineItem(SessionCreateParams.LineItem.builder().setQuantity(1L).setPriceData(SessionCreateParams.LineItem.PriceData.builder()
 						.setCurrency(r.amount().currency().name().toLowerCase(Locale.ROOT)).setUnitAmount(minor)
 						.setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder().setName(label).build()).build()).build());
+		// Stripe has no Haitian Creole page: it then picks from the browser
 		if ("fr".equals(locale)) {
 			params.setLocale(SessionCreateParams.Locale.FR);
+		} else if ("en".equals(locale)) {
+			params.setLocale(SessionCreateParams.Locale.EN);
 		}
 		if (r.customerEmail() != null && !r.customerEmail().isBlank()) {
 			params.setCustomerEmail(r.customerEmail().strip());

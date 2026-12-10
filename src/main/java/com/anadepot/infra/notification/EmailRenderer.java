@@ -54,7 +54,7 @@ class EmailRenderer {
 	}
 
 	Rendered render(NotificationType type, EmailView view) {
-		var locale = Locale.forLanguageTag("ht".equals(view.locale()) ? "ht" : "fr");
+		var locale = Locale.forLanguageTag(com.anadepot.core.shared.Languages.of(view.locale()));
 		var ctx = new Context(locale);
 		ctx.setVariable("v", view);
 		var key = key(type);

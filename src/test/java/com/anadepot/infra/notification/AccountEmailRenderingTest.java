@@ -21,11 +21,11 @@ class AccountEmailRenderingTest {
 	@EnumSource(value = NotificationType.class, names = { "CUSTOMER_WELCOME", "STAFF_WELCOME", "ADMIN_WELCOME", "ACCOUNT_INVITATION" })
 	void everyAccountMessageRendersInBothLanguagesWithTheSharedLayoutAndNoReservationWording(NotificationType type) {
 		for (var locale : new String[] { "fr", "ht" }) {
-			var r = renderer.render(type, view(locale, "Marie", "email.role.MANAGER", "https://shop.example.test/" + locale + "/admin"));
+			var r = renderer.render(type, view(locale, "Marie", "email.role.MANAGER", "https://shop.example.test/admin?lang=" + locale));
 			assertThat(r.subject()).contains("Ana Dépôt").doesNotContain("{0}").doesNotContain("??").doesNotContain("null");
-			assertThat(r.html()).startsWith("<!DOCTYPE html>").contains("#0b3732", "#b5441b", "charset=\"UTF-8\"", "Marie", "https://shop.example.test/" + locale + "/admin", "magasin@example.test")
+			assertThat(r.html()).startsWith("<!DOCTYPE html>").contains("#0b3732", "#b5441b", "charset=\"UTF-8\"", "Marie", "https://shop.example.test/admin?lang=" + locale, "magasin@example.test")
 					.doesNotContain("<script", "??", "${", "#{", "ANA-").doesNotContain("réservation est", "rezèvasyon w lan");
-			assertThat(r.text()).contains("Marie", "https://shop.example.test/" + locale + "/admin").doesNotContain("<", "[(", "th:", "??", "null");
+			assertThat(r.text()).contains("Marie", "https://shop.example.test/admin?lang=" + locale).doesNotContain("<", "[(", "th:", "??", "null");
 			assertThat(r.text().length()).isGreaterThan(120);
 		}
 	}
@@ -42,9 +42,9 @@ class AccountEmailRenderingTest {
 
 	@Test
 	void theRoleIsShownForStaffAndAdminAndTheMessageDiffersPerKind() {
-		var admin = renderer.render(NotificationType.ADMIN_WELCOME, view("fr", "Ana", "email.role.OWNER", "https://shop.example.test/fr/admin"));
-		var staff = renderer.render(NotificationType.STAFF_WELCOME, view("fr", "Ana", "email.role.STAFF", "https://shop.example.test/fr/admin"));
-		var customer = renderer.render(NotificationType.CUSTOMER_WELCOME, view("fr", "Ana", null, "https://shop.example.test/fr/account"));
+		var admin = renderer.render(NotificationType.ADMIN_WELCOME, view("fr", "Ana", "email.role.OWNER", "https://shop.example.test/admin?lang=fr"));
+		var staff = renderer.render(NotificationType.STAFF_WELCOME, view("fr", "Ana", "email.role.STAFF", "https://shop.example.test/admin?lang=fr"));
+		var customer = renderer.render(NotificationType.CUSTOMER_WELCOME, view("fr", "Ana", null, "https://shop.example.test/account?lang=fr"));
 		assertThat(admin.html()).contains("Votre rôle", "Propriétaire", "administrateur");
 		assertThat(staff.html()).contains("Votre rôle", "Équipe").doesNotContain("Propriétaire");
 		assertThat(customer.html()).doesNotContain("Votre rôle");

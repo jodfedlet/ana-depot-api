@@ -24,7 +24,7 @@ public final class ReservationRequests {
 
 	static final int MAX_LINES = 50;
 	static final int MAX_QUANTITY = 10_000;
-	private static final Set<String> LOCALES = Set.of("fr", "ht");
+	private static final java.util.List<String> LOCALES = com.anadepot.core.shared.Languages.SUPPORTED;
 	private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
 	private static final Pattern PHONE_CHARS = Pattern.compile("[0-9 ()./+-]{1,32}");
 

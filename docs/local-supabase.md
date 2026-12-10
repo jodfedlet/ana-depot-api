@@ -81,7 +81,7 @@ PostgREST exposes only `public` and `graphql_public`.
 
 ## Hosted project checklist (NOT done by anything here; hosted behavior is untested)
 In the Supabase dashboard of the real project:
-1. **URL Configuration:** Site URL = the production web origin; Redirect URLs allow-list `https://<domain>/fr/auth/callback` and `/ht/auth/callback` (add preview/staging origins deliberately).
+1. **URL Configuration:** Site URL = the production web origin; Redirect URLs allow-list `https://<domain>/auth/callback` (one address for every language) (add preview/staging origins deliberately).
 2. **Authentication -> Sign In / Providers:** Email enabled, **Confirm email ON**, minimum password length 8+, enable leaked-password protection if the plan offers it; disable providers you do not use; decide about public sign-ups (see the privacy note in the web docs).
 3. **Emails:** custom SMTP (the built-in sender is rate limited and for testing only); paste the two templates from `dev/supabase/templates/` (token_hash links) and set the subjects; have the Creole text reviewed.
 4. **JWT signing keys:** use asymmetric signing keys (ES256/RS256) and rotate on a schedule; the backend must use the project JWKS (`SUPABASE_JWT_ISSUER=https://<ref>.supabase.co/auth/v1`, exact match, no trailing slash). Set JWT expiry (default 3600 s) deliberately and remember the +60 s skew and offline verification.

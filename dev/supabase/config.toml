@@ -144,7 +144,7 @@ enabled = true
 # in emails.
 site_url = "http://127.0.0.1:3100"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["http://127.0.0.1:3100/fr/auth/callback", "http://127.0.0.1:3100/ht/auth/callback", "http://localhost:3100/fr/auth/callback", "http://localhost:3100/ht/auth/callback", "http://127.0.0.1:3000/fr/auth/callback", "http://127.0.0.1:3000/ht/auth/callback"]
+additional_redirect_urls = ["http://127.0.0.1:3100/auth/callback", "http://localhost:3100/auth/callback", "http://127.0.0.1:3000/auth/callback", "http://localhost:3000/auth/callback"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -207,13 +207,13 @@ otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Server-side token_hash e-mail links (templates are bilingual: they read user_metadata.locale sent at sign-up)
+# Server-side token_hash e-mail links (templates are written in fr, ht and en: they read user_metadata.locale sent at sign-up)
 [auth.email.template.confirmation]
 subject = "Ana Dépôt - Confirmation / Konfimasyon"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Ana Dépôt - Mot de passe / Modpas"
+subject = "Ana Dépôt - Mot de passe / Modpas / Password"
 content_path = "./supabase/templates/recovery.html"
 
 # Use a production-ready SMTP server

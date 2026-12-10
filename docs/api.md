@@ -5,6 +5,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 
 ## Conventions
 * Ids are UUIDs. Timestamps are ISO-8601 UTC (`2026-11-16T18:30:00Z`). Localized text is an object `{ "fr": "...", "ht": "..." }`.
+* Links the API puts in e-mails and gives the payment provider are the site's own addresses with no language in the path; `?lang=fr|ht|en` tells the site which language the message was written in (`/reservations?lang=en`, `/payment/return?reference=…&attempt=…&lang=ht`).
 * **Money is a decimal string** (`"25000.00"`) next to an explicit `currency` (`"HTG"` or `"USD"`). Never a number. Currencies are never converted or inferred; there is **no combined total**: reservations carry one total per currency.
 * **Prices are decided by the server.** A client names `{productId, variantId?, quantity, currency}`; any price, total or other unknown JSON property in a request is ignored.
 * Enum values are upper case (`PENDING_REVIEW`, `IN_STOCK`, ...), except the public pickup `status` (`available | disabled | not_configured`).
@@ -28,7 +29,7 @@ DTOs are separate from JPA entities and from domain objects. Search specifics: [
 | `POST /api/v1/reservations` | public (token optional) | `reservation.submit` | create a reservation (**Idempotency-Key required**) |
 | `POST /api/v1/reservations/lookup` | public | `reservation.lookup` + `reservation.lookup.reference` | find a reservation by reference + phone |
 | `GET /api/v1/me` | any valid token, including a suspended account | `account.read` | application context: identity, `accountStatus`, `profile`, `preferences`, `capabilities`, staff facts (see [auth.md](auth.md)) |
-| `PUT /api/v1/me/preferences` | active account | `account.write` | store preferred `currency` (`HTG`\|`USD`\|null) and `locale` (`fr`\|`ht`\|null); a status in the body is ignored |
+| `PUT /api/v1/me/preferences` | active account | `account.write` | store preferred `currency` (`HTG`\|`USD`\|null) and `locale` (`fr`\|`ht`\|`en`\|null); a status in the body is ignored |
 | `POST /api/v1/me/staff-invitation` | active account | `staff.accept` (5 / 10 min) | redeem a one-time team invitation code |
 | `GET /api/v1/me/profile`, `PUT /api/v1/me/profile` | active account | `account.read` / `account.write` | own customer profile |
 | `GET /api/v1/me/reservations`, `GET /api/v1/me/reservations/{id}` | active account | `account.read` | own reservations only |
@@ -161,7 +162,7 @@ Request:
 ```
 Validation (422 `validation_failed`, all problems at once): `lines` 1-50 (`cart_empty`, `too_many_lines`); per line `productId` (`required`), `quantity` 1-10 000 (`quantity_invalid`), `currency` `HTG|USD` (`required`, `currency_invalid`);
 `contact.firstName/lastName` required, max 100; `contact.dialCode` 1-4 digits with optional `+` (stored as `+<digits>`); `contact.phone` 6-15 digits, spaces and `()-./+` allowed; `email` optional and well formed;
-`locale` `fr|ht`; `acknowledgedTerms` must be `true` (`terms_not_acknowledged`; the server stores the acknowledgement time and the version label configured in `ANA_TERMS_VERSION`, never a value sent by the client; the version is not exposed by any public endpoint yet). The same product may appear once per currency and shares one stock position.
+`locale` `fr|ht|en` (the language of the messages sent about the reservation; product names without that language are recorded in French); `acknowledgedTerms` must be `true` (`terms_not_acknowledged`; the server stores the acknowledgement time and the version label configured in `ANA_TERMS_VERSION`, never a value sent by the client; the version is not exposed by any public endpoint yet). The same product may appear once per currency and shares one stock position.
 Rules from the use case: every line priced from the catalog in its currency (retail, sale or the wholesale tier for that quantity), the product must be active and sold in that currency (`product_unavailable`, `price_not_available`), minimum order (`below_minimum_order`),
 variants (`variant_required`, `variant_unavailable`), pickup available, stock reserved under row locks in a stable order: not enough -> **409 `insufficient_stock`** and nothing is reserved. Unknown product -> 404 `not_found`.
 
@@ -269,7 +270,7 @@ Filters: `q` is the PostgreSQL full-text query of the public search **plus** SKU
 Product body: `{ sku?, slug?, categoryId, name{fr,ht}, description?, brand?, unit (UNIT\|PAIR\|PACK\|BOX\|SET\|METER\|KILOGRAM), unitNote?, status?, prices: [{ currency, retail, sale?, minOrderQuantity?, wholesaleEnabled?, tiers: [{ minQuantity, unitPrice }], active? }],
 variants: [{ id?, sku, active?, position?, axisValues: { <attributeId>: <optionId> }, retailOverrides?: { HTG?: "…", USD?: "…" } }], attributes: [{ attributeId, optionId \| text \| number }] }` - amounts are decimal text; **each currency has its own price block** (a currency without a price is simply not sold in it);
 a missing `slug` is derived from the name (numbered when taken). Detail adds `{ id, version, createdAt, updatedAt, images[{id,url,alt,position}], stock{ onHand, reserved, available, hasUntrackedPosition, state, positions[…] } }` (stock figures are staff-only; the public API exposes an availability word only, never a quantity).
-Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required`, `sku_required` (publishing; only a DRAFT may lack a SKU); 409 `duplicate_sku` (also against another product's variant SKUs),
+Rules and codes: structural problems are one 422 `validation_failed` listing every field (`prices[0].retail`, `variants[1].sku`...); price rules 422 `retail_price_invalid`, `sale_price_invalid`, `tier_*`, `wholesale_disabled_with_tiers`, `price_required` (the `sku` of a product and of each variant is optional and never required to publish); 409 `duplicate_sku` (also against another product's variant SKUs),
 `duplicate_slug`; a published product needs `name.fr` and `name.ht` (422 `required_to_publish`); a variant that has a stock record or reservation lines cannot be removed, only deactivated (409 `variant_in_use`); status lifecycle DRAFT to ACTIVE, ACTIVE to INACTIVE, INACTIVE to ACTIVE
 (409 `invalid_status`); `DELETE` only for a DRAFT without images, stock record or reservation lines (409 `product_in_use`). Reservations already made keep their snapshot whatever happens to the product.
 Audit: `PRODUCT_CREATED|UPDATED|DELETED|ACTIVATED|DEACTIVATED`, `PRODUCT_PRICE_CHANGED`, `PRODUCT_PRICE_REMOVED`, `PRODUCT_STATUS_CHANGED`. Images: the upload endpoints above.
@@ -283,7 +284,7 @@ Audit: `PRODUCT_CREATED|UPDATED|DELETED|ACTIVATED|DEACTIVATED`, `PRODUCT_PRICE_C
 | `POST /admin/inventory/{id}/adjustments` | `{ type ADD\|REDUCE\|RECOUNT, quantity, reason RECEPTION\|RETURN\|DAMAGE\|LOSS\|CORRECTION\|COUNT\|OTHER, note? }` + **required** `Idempotency-Key` | **201** movement |
 | `PATCH /admin/inventory/{id}/threshold` | `{ version, lowStockThreshold }` (null clears) | position |
 | `GET /admin/inventory/{id}/movements` | `page,size` | movements, newest first |
-Position: `{ id, productId, variantId, productSku, productName, productStatus, categoryId, variantSku, tracked, onHand, reserved, available, lowStockThreshold, state, version, updatedAt }` (`onHand/reserved/available` are null when untracked). `available = onHand - reserved`; reservations own `reserved`; an adjustment never touches it.
+Position: `{ id, productId, variantId, productSku, productName, productStatus, categoryId, variantSku, variantLabel, tracked, onHand, reserved, available, lowStockThreshold, state, version, updatedAt }` (`onHand/reserved/available` are null when untracked). `productSku`/`variantSku` are optional; `variantLabel` (`{fr, ht}`, the variant's options) names a variant that has no SKU and is null otherwise. `available = onHand - reserved`; reservations own `reserved`; an adjustment never touches it.
 Movement: `{ id, inventoryItemId, type INITIAL\|ADD\|REDUCE\|RECOUNT\|SALE, delta, balanceAfter, reason, reservationId, note, at, recordedBy }` (append-only). Codes: 409 `inventory_exists`; 422 `variant_required` (a product with variants is stocked per variant), `stock_negative`, `stock_invalid`,
 `inventory_not_tracked`, `idempotency_key_required`; quantities are bounded (0..10,000,000). Audit: `INVENTORY_REGISTERED`, `INVENTORY_ADJUSTED`, `INVENTORY_THRESHOLD_CHANGED`. A product without a stock record cannot be reserved: register one.
 

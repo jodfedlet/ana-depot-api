@@ -130,7 +130,7 @@ class GuestReservationApiIntegrationTest extends ReservationHttpSupport {
 		var body = new java.util.LinkedHashMap<String, Object>();
 		body.put("lines", List.of(Map.of("quantity", 0, "currency", "EUR")));
 		body.put("contact", Map.of("firstName", " ", "lastName", "X", "dialCode", "abc", "phone", "12", "email", "nope"));
-		body.put("locale", "en");
+		body.put("locale", "de");
 		body.put("acknowledgedTerms", false);
 		var result = post("/api/v1/reservations", body, null, key()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("validation_failed")).andReturn();
 		var errors = new ArrayList<String>();

@@ -33,9 +33,12 @@ public record LocalizedText(Map<String, String> values) {
 		return values.isEmpty();
 	}
 
-	/** Text in {@code lang}, else the first available language, else an empty string. */
+	/** Text in {@code lang}, else French, else the first available language, else an empty string. */
 	public String in(String lang) {
-		var exact = values.get(lang);
+		var exact = lang == null ? null : values.get(lang);
+		if (exact == null) {
+			exact = values.get(Languages.DEFAULT);
+		}
 		if (exact != null) {
 			return exact;
 		}

@@ -20,7 +20,7 @@ class EmailRenderingTest {
 				List.of(new EmailView.Total("HTG", "3 000,00 HTG"), new EmailView.Total("USD", "12,50 USD")),
 				List.of(new EmailView.Balance("HTG", "3 000,00 HTG", "1 000,00 HTG", "2 000,00 HTG", false), new EmailView.Balance("USD", "12,50 USD", "12,50 USD", "0,00 USD", true)),
 				new EmailView.Pickup("Magasin de test", "1, rue de l'Essai, Port-au-Prince", "+509 0000 0000", "magasin@example.test", List.of("Lundi : 09:00 – 17:00", "Dimanche : Fermé"), "Entrée côté rue", "Apportez votre référence."),
-				"https://shop.example.test/" + locale + "/reservations", "PRODUCT_UNAVAILABLE",
+				"https://shop.example.test/reservations?lang=" + locale, "PRODUCT_UNAVAILABLE",
 				List.of(new EmailView.Payment("HTG", "1 000,00 HTG", "email.method.cash", "18 novembre 2026"), new EmailView.Payment("USD", "12,50 USD", "email.method.card", "18 novembre 2026")),
 				new EmailView.Payment("USD", "12,50 USD", "email.method.card", "18 novembre 2026"), new EmailView.Attempt("USD", "12,50 USD"),
 				true, true, new EmailView.Support("magasin@example.test", "+509 0000 0000"), "https://shop.example.test/conditions", "https://shop.example.test/confidentialite", "Ana Dépôt", "21 novembre 2026");
@@ -100,9 +100,9 @@ class EmailRenderingTest {
 		var base = view("fr", "Marie", "Chaussure");
 		var noLink = new EmailView(base.locale(), base.reference(), base.firstName(), base.createdOn(), base.lines(), base.totals(), base.balances(), base.pickup(), null, base.reasonKey(), base.payments(),
 				base.payment(), base.attempt(), base.cardAvailable(), base.pickupPayAvailable(), base.support(), null, null, base.brandName(), base.expiresOn());
-		assertThat(renderer.render(NotificationType.RESERVATION_SUBMITTED, view("fr", "Marie", "Chaussure")).html()).contains("href=\"https://shop.example.test/fr/reservations\"");
+		assertThat(renderer.render(NotificationType.RESERVATION_SUBMITTED, view("fr", "Marie", "Chaussure")).html()).contains("href=\"https://shop.example.test/reservations?lang=fr\"");
 		var r = renderer.render(NotificationType.RESERVATION_SUBMITTED, noLink);
-		assertThat(r.html()).doesNotContain("shop.example.test/fr/reservations").contains("Suivre ma commande");   // the instructions in words remain
+		assertThat(r.html()).doesNotContain("shop.example.test/reservations").contains("Suivre ma commande");   // the instructions in words remain
 		assertThat(r.text()).doesNotContain("http");
 	}
 

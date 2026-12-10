@@ -28,9 +28,9 @@ erDiagram
 ```
 * **Categories define attributes** (`AttributeDefinition`: key, localized label, type `CHOICE|TEXT|NUMBER`, unit, required, filterable, variant axis, order, active,
   options). Only `CHOICE` can be filterable or a variant axis. New categories/attributes need no code change.
-* **Product**: one identity, category, SKU (required unless DRAFT: domain `sku_required` + database `products_sku_required_unless_draft`, V29; owner decision 2026-12-08), slug, localized name/description (`LocalizedText`: language code → text, open-ended), selling unit
+* **Product**: one identity, category, SKU (optional, also on variants, never required to publish; unique when given; owner decision 2026-12-09, V30), slug, localized name/description (`LocalizedText`: language code → text, open-ended), selling unit
   (`UNIT PAIR PACK BOX SET METER KILOGRAM`, stored as text, list undecided, **no pack/box conversions**), images (position 0 = primary), attribute values, optional
-  variants, status `DRAFT|ACTIVE|INACTIVE`, timestamps. `requirePublishable(category)`: SKU, ≥1 active price, ≥1 active variant if it has variants, all required attributes.
+  variants, status `DRAFT|ACTIVE|INACTIVE`, timestamps. `requirePublishable(category)`: ≥1 active price, ≥1 active variant if it has variants, all required attributes.
 * **Variant**: belongs to one product, own SKU, active flag, axis values (category CHOICE attributes flagged variant axis), optional own retail price per currency.
 
 ### Per-currency pricing (the key design decision — ADR 0011)

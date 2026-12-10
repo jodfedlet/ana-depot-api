@@ -60,7 +60,7 @@ public final class Product {
 		this.updatedAt = updatedAt;
 		var skus = new HashSet<String>();
 		for (var v : this.variants) {
-			if (!skus.add(v.sku()) || v.sku().equals(this.sku)) {
+			if (v.sku() != null && (!skus.add(v.sku()) || v.sku().equals(this.sku))) {
 				throw new DomainRuleViolation("duplicate_sku", "SKU used twice inside the product: " + v.sku());
 			}
 		}
@@ -112,14 +112,10 @@ public final class Product {
 	}
 
 	/**
-	 * What a customer-facing (ACTIVE) product needs: SKU, an active price, at least one active variant when it has
-	 * variants, and every attribute the category marks as required. Only a DRAFT may lack a SKU (also enforced by the
-	 * database: {@code products_sku_required_unless_draft}, V29). Restored 2026-12-08 (owner decision: the SKU stays mandatory).
+	 * What a customer-facing (ACTIVE) product needs: an active price, at least one active variant when it has variants,
+	 * and every attribute the category marks as required. A SKU is never required (owner decision 2026-12-09, V30).
 	 */
 	public void requirePublishable(Category category) {
-		if (sku == null) {
-			throw new DomainRuleViolation("sku_required", "A SKU is required to publish a product");
-		}
 		if (!pricing.hasActivePrice()) {
 			throw new DomainRuleViolation("price_required", "A product needs at least one active price (HTG and/or USD) to be published");
 		}

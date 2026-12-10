@@ -30,7 +30,7 @@ public record SearchDocument(String names, String references, String description
 		var references = new ArrayList<String>();
 		references.add(p.sku() == null ? "" : p.sku());
 		p.variants().forEach(v -> {
-			references.add(v.sku());
+			references.add(v.sku() == null ? "" : v.sku());
 			if (category != null) {
 				v.axisValues().forEach((attr, opt) -> {
 					var def = category.attribute(attr);

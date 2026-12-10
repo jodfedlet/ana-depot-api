@@ -112,8 +112,8 @@ class StripeCheckoutGatewayHttpTest {
 				.contains("adaptive_pricing[enabled]=false")                            // Stripe must not convert into the customer's currency
 				.contains("line_items[0][price_data][currency]=usd")
 				.contains("line_items[0][price_data][unit_amount]=1250")                // minor units, exactly the reservation's amount
-				.contains("success_url=http://127.0.0.1:3100/fr/payment/return?reference=AD-7Q2X&attempt=" + attempt)
-				.contains("cancel_url=http://127.0.0.1:3100/fr/payment/cancelled?reference=AD-7Q2X")
+				.contains("success_url=http://127.0.0.1:3100/payment/return?reference=AD-7Q2X&attempt=" + attempt + "&lang=fr")
+				.contains("cancel_url=http://127.0.0.1:3100/payment/cancelled?reference=AD-7Q2X&lang=fr")
 				.contains("client_reference_id=" + attempt)
 				.contains("metadata[attempt_id]=" + attempt)
 				.contains("expires_at=" + NOW.plusSeconds(45 * 60).getEpochSecond())
@@ -131,7 +131,7 @@ class StripeCheckoutGatewayHttpTest {
 		assertThat(session.expiresAt()).isEqualTo(NOW.plusSeconds(45 * 60));      // Stripe gave no expiry: the requested one is kept
 		var form = URLDecoder.decode(stripe.getAllServeEvents().getFirst().getRequest().getBodyAsString(), StandardCharsets.UTF_8);
 		assertThat(form).contains("line_items[0][price_data][currency]=htg").contains("line_items[0][price_data][unit_amount]=150000")
-				.contains("success_url=http://127.0.0.1:3100/ht/payment/return?reference=AD-HT01").contains("Rezèvasyon AD-HT01")
+				.contains("success_url=http://127.0.0.1:3100/payment/return?reference=AD-HT01").contains("Rezèvasyon AD-HT01")
 				.doesNotContain("locale=").doesNotContain("customer_email");
 	}
 

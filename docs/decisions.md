@@ -159,10 +159,10 @@ Written for: the shop owner (no technical knowledge assumed). Technical readers:
 
 ## E. Words and law
 
-### D22. Product reference (SKU): DECIDED (owner, 2026-12-08)
-- **Decision:** the product SKU stays **mandatory**. Only a DRAFT may be saved without one (it is being prepared); publishing requires it, and a published (ACTIVE or INACTIVE) product always has one. Variant SKUs stay required.
-- **History:** V1 and the domain rule (`sku_required`) enforced this. The WIP commit `7ddd6d3` (2026-11-29) made it optional (V27 dropped the check constraint, the domain check was removed, a test asserted publishing without SKU) and the admin form said "optional, even to publish". Restored on 2026-12-08: domain rule, `V29__product_sku_required_again.sql` (constraint `products_sku_required_unless_draft`, also refuses a blank SKU), admin publish checklist and wording.
-- **Data:** V29 never invents or changes a SKU. If a published product has no SKU, the migration stops with the product ids and changes nothing; give each its real SKU (or move it back to DRAFT) and deploy again. Run the read-only pre-deploy check in `docs/migration/report.md` (web repository) on each database first.
+### D22. Product reference (SKU): DECIDED (owner, 2026-12-09)
+- **Decision:** the SKU is **optional**, for products and for variants. It is never required to save or publish. When given it stays unique; a blank value is stored as none.
+- **History:** required by V1; made optional by V27 (2026-11-29); required again by V29 (2026-12-08); made optional again by `V30__product_sku_optional.sql` on the owner's instruction (2026-12-09), which supersedes the 2026-12-08 decision.
+- **Data:** V30 keeps every existing reference.
 
 ### D18. Legal pages and terms
 - **Now:** privacy, returns and terms pages are placeholders; the terms version label must be set and match in both applications before reservations work.

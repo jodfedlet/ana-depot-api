@@ -113,6 +113,10 @@ class ProductSearchNative implements ProductSearchIndex {
 			n++;
 		}
 
+		if (s.sort() == ProductSort.POPULAR) {
+			where.append(" and exists (select 1 from reservation_lines rl join reservations r on r.id = rl.reservation_id where rl.product_id = p.id ")
+					.append("and r.status not in ('REJECTED', 'CANCELLED', 'EXPIRED') and r.created_at >= now() - interval '90 days')\n");
+		}
 		var select = new StringBuilder("select p.id").append(where).append(" order by ");
 		switch (s.sort()) {
 			case RELEVANCE -> {
@@ -124,6 +128,9 @@ class ProductSearchNative implements ProductSearchIndex {
 			}
 			case NEWEST -> select.append("p.created_at desc, p.id");
 			case NAME -> select.append("p.sort_name, p.id");
+			case POPULAR -> select.append("coalesce((select sum(rl.quantity) from reservation_lines rl join reservations r on r.id = rl.reservation_id ")
+					.append("where rl.product_id = p.id and r.status not in ('REJECTED', 'CANCELLED', 'EXPIRED') and r.created_at >= now() - interval '90 days'), 0) desc, ")
+					.append("p.created_at desc, p.id");
 			case PRICE_ASC, PRICE_DESC -> {
 				select.append("(select coalesce(sp.sale_price, sp.retail_price) from product_prices sp where sp.product_id = p.id and sp.currency = :sortCurrency and sp.active) ")
 						.append(s.sort() == ProductSort.PRICE_ASC ? "asc" : "desc").append(" nulls last, p.id");

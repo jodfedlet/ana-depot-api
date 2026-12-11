@@ -15,6 +15,12 @@ public interface ReportRepository {
 	/** Reservations that are open right now, by status (not limited to a period). */
 	Map<ReservationStatus, Long> openNow();
 
+	/**
+	 * What the open orders (right now, not limited to a period) are waiting for, as counts: {@code unpaid} and {@code paid} (open orders by payment), {@code readyForPickup},
+	 * {@code readyForDispatch}, {@code outForDelivery}, and {@code deliveryRetry} (waiting for a new delivery attempt after a failed one). Every key is always present.
+	 */
+	Map<String, Long> openWork();
+
 	/** Every currency total of the reservations collected in the range. */
 	List<ReportRows.Collected> collected(Instant from, Instant to);
 

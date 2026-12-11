@@ -237,6 +237,72 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		assertThat(zone.get("totalOrders").asLong()).isZero();
 	}
 
+	@Test
+	void aPlacedOrderKeepsItsDeliveryFee_whenTheZoneIsChangedLater() throws Exception {
+		var zone = createZone("500");
+		var order = place(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG"));
+		var changed = zoneBody("Zone " + commune, "ACTIVE", commune, "750", null);
+		changed.put("version", zone.get("version").asLong());
+		put("/api/v1/admin/delivery/zones/" + zone.get("id").asString(), changed, owner).andExpect(status().isOk());
+		assertThat(quote(commune, "HTG").get("delivery").get("fee").asString()).isEqualTo("750.00");   // new orders pay the new fee
+		var customerView = lookup(order).toString();
+		var staffView = body(get("/api/v1/admin/reservations/" + order.id(), owner).andExpect(status().isOk()).andReturn()).toString();
+		for (var view : List.of(customerView, staffView)) {
+			assertThat(view).contains("500.00").contains("25500.00").doesNotContain("750.00").doesNotContain("26000.00");   // the order keeps the fee it was placed with
+		}
+	}
+
+	@Test
+	void aDeliveryAddressThatIsIncomplete_isRefusedAndNothingIsHeld() throws Exception {
+		createZone("500");
+		int before = reserved();
+		for (var field : List.of("street", "commune", "department")) {
+			for (var blank : new boolean[] { false, true }) {
+				var request = deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG");
+				var delivery = (Map<String, Object>) request.get("delivery");
+				if (blank) {
+					delivery.put(field, "   ");
+				} else {
+					delivery.remove(field);
+				}
+				post("/api/v1/reservations", request, null, key()).andExpect(status().is4xxClientError());
+			}
+		}
+		assertThat(reserved()).isEqualTo(before);
+	}
+
+	private Map<String, Long> openWork() throws Exception {
+		var counts = new LinkedHashMap<String, Long>();
+		body(get("/api/v1/admin/reports/overview", owner).andExpect(status().isOk()).andReturn()).get("openWork").properties().forEach(e -> counts.put(e.getKey(), e.getValue().asLong()));
+		return counts;
+	}
+
+	@Test
+	void theOverviewCountsWhatOpenOrdersAreWaitingFor_throughDeliveryFailureAndRetry() throws Exception {
+		createZone("500");
+		var start = openWork();
+		assertThat(start).containsKeys("unpaid", "paid", "readyForPickup", "readyForDispatch", "outForDelivery", "deliveryRetry");
+		var order = place(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG"));
+		var placed = openWork();
+		assertThat(placed.get("unpaid")).isEqualTo(start.get("unpaid") + 1);   // an order to pay on receipt is waiting for its payment
+		act(order, "accept", null, 200);
+		act(order, "ready", null, 200);
+		assertThat(openWork().get("readyForDispatch")).isEqualTo(start.get("readyForDispatch") + 1);
+		act(order, "dispatch", null, 200);
+		var out = openWork();
+		assertThat(out.get("outForDelivery")).isEqualTo(start.get("outForDelivery") + 1);
+		assertThat(out.get("readyForDispatch")).isEqualTo(start.get("readyForDispatch"));
+		act(order, "delivery-failed", Map.of("reason", "nobody at home"), 200);
+		var failed = openWork();
+		assertThat(failed.get("deliveryRetry")).isEqualTo(start.get("deliveryRetry") + 1);   // waiting for a new attempt, and said apart from a first dispatch
+		assertThat(failed.get("readyForDispatch")).isEqualTo(start.get("readyForDispatch") + 1);
+		act(order, "dispatch", null, 200);
+		post("/api/v1/admin/reservations/" + order.id() + "/payments", Map.of("amount", "25500.00", "currency", "HTG"), owner, key()).andExpect(status().isCreated());
+		assertThat(openWork().get("paid")).isEqualTo(start.get("paid") + 1);
+		act(order, "collect", null, 200);
+		assertThat(openWork()).isEqualTo(start);   // delivered and paid: nothing is waiting any more
+	}
+
 	// ---- cash on delivery ---------------------------------------------------------------------------------------
 
 	@Test
@@ -399,6 +465,32 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		var methods = new ArrayList<String>();
 		body(get("/api/v1/store/payment-options", null).andExpect(status().isOk()).andReturn()).get("methods").forEach(m -> methods.add(m.get("method").asString()));
 		return methods;
+	}
+
+	@Test
+	void thePopularSortRanksProductsByUnitsSoldInOrdersThatStood() throws Exception {
+		var category = com.anadepot.testsupport.TestData.category().category();
+		catalog.saveCategory(category);
+		java.util.function.Supplier<Product> stockedProduct = () -> {
+			var p = catalog.saveProduct(com.anadepot.testsupport.TestData.product(category.id(), com.anadepot.core.catalog.model.ProductStatus.ACTIVE,
+					com.anadepot.testsupport.TestData.price(com.anadepot.testsupport.TestData.htg("100.00"), null, 1)), staff);
+			inventory.register(p.id(), null, true, 100, null, staff.userId());
+			return p;
+		};
+		var none = stockedProduct.get();
+		var one = stockedProduct.get();
+		var three = stockedProduct.get();
+		var cancelled = stockedProduct.get();
+		place(request(freshPhone(), line(one, 1, "HTG")));
+		place(request(freshPhone(), line(three, 4, "HTG")));
+		var dropped = place(request(freshPhone(), line(cancelled, 5, "HTG")));
+		act(dropped, "cancel", Map.of("reason", "test"), 200);   // an order that did not stand does not count
+		var ids = new ArrayList<String>();
+		body(get("/api/v1/products?category=" + category.slug() + "&sort=popular&size=12", null).andExpect(status().isOk()).andReturn()).get("items").forEach(n -> ids.add(n.get("id").asString()));
+		// most units first, and only products somebody ordered: neither the unsold one nor the one whose order did not stand
+		assertThat(ids).containsExactly(three.id().toString(), one.id().toString());
+		assertThat(ids).doesNotContain(none.id().toString(), cancelled.id().toString());
+		get("/api/v1/products?sort=trending", null).andExpect(status().isUnprocessableContent());
 	}
 
 	@Test

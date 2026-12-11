@@ -140,7 +140,7 @@ class ProductController {
 		try {
 			return ProductSort.valueOf(raw.strip().toUpperCase(Locale.ROOT).replace('-', '_'));
 		} catch (IllegalArgumentException e) {
-			throw new DomainRuleViolation("sort_invalid", "sort must be one of relevance, newest, name, price-asc, price-desc");
+			throw new DomainRuleViolation("sort_invalid", "sort must be one of relevance, newest, popular, name, price-asc, price-desc");
 		}
 	}
 }

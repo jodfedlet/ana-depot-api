@@ -106,7 +106,7 @@ the same key with a different payload is 409 `idempotency_key_reuse`. Retention 
 
 ### `GET /products`, `GET /products/search`
 Query parameters: `q`, `category` (slug), `currency` (`HTG|USD`), `minPrice`/`maxPrice` (aliases `min`/`max`), `wholesale` (bool), `inStock` (bool), `attr` (repeatable `attributeKey:optionCode`), `brand` (repeatable), `sort`
-(`relevance` default with `q`, `newest` default without, `name`, `price-asc`, `price-desc`), `page`, `size`. Price filters and price sorts require `currency` (422 `currency_required`): HTG and USD are never compared. Full behaviour: [search.md](search.md).
+(`relevance` default with `q`, `newest` default without, `popular` = only products ordered in the last 90 days in orders that stood, most units first, `name`, `price-asc`, `price-desc`), `page`, `size`. Price filters and price sorts require `currency` (422 `currency_required`): HTG and USD are never compared. Full behaviour: [search.md](search.md).
 Response: `{ items: [ProductResponse], page, size, totalItems, totalPages }`.
 
 ### `GET /products/{idOrSlug}` -> `ProductResponse` (404 for draft/inactive/unknown)
@@ -379,7 +379,7 @@ Codes: 409 `already_paid` (that currency is settled), `already_reversed`; 422 `c
 
 ### Reports `/admin/reports`
 Query: `from`, `to` (`yyyy-MM-dd`, both inclusive; default: the last 30 days), `timezone` (IANA, default `America/Port-au-Prince`); at most 366 days (422 `period_too_long`, `date_range_invalid`). All read-only; every amount is per currency (`{ "HTG": "…", "USD": "…" }`).
-* `GET /admin/reports/overview` -> `{ period, reservationsCreated{status:n}, openNow{PENDING_REVIEW,CONFIRMED,READY_FOR_PICKUP}, collected{cur}, paymentsNet{cur}, stock{ok,low,out,untracked,activeProductsWithoutStockRecord}, activeProducts, newCustomers }`.
+* `GET /admin/reports/overview` -> `{ period, reservationsCreated{status:n}, openNow{PENDING_REVIEW,CONFIRMED,READY_FOR_PICKUP}, collected{cur}, paymentsNet{cur}, stock{ok,low,out,untracked,activeProductsWithoutStockRecord}, activeProducts, newCustomers, openWork{unpaid,paid,readyForPickup,readyForDispatch,outForDelivery,deliveryRetry} }`. `openWork` counts the open orders right now by what they wait for: payment (`unpaid` / `paid`), a customer collecting (`readyForPickup`), a delivery to send (`readyForDispatch`), a delivery on its way (`outForDelivery`), or a new delivery attempt after a failed one (`deliveryRetry`, a subset of `readyForDispatch`). Every key is always present.
 * `GET /admin/reports/sales?groupBy=DAY|WEEK|MONTH` -> `{ period, groupBy, buckets[{ start, collected{cur}, reservations }], totals{cur}, reservations }`; a **sale** is a reservation that was COLLECTED, dated by its collection; empty buckets are included.
 * `GET /admin/reports/payments?groupBy=` -> `{ period, groupBy, buckets[{ start, received, reversed (positive), adjustments (signed), net }], totals, receivedByMethod{ CASH_AT_PICKUP{cur}, STRIPE_CHECKOUT{cur} } }`; the buckets come from the ledger entry dates, `receivedByMethod` is the money received in the period split by how it was paid (payment record dates; reversals are not netted), per currency.
 * `GET /admin/reports/products?currency=&limit=10` -> `{ period, rows[{ productId, name, sku, currency, quantity, revenue, reservations }] }`, ranked inside each currency by revenue then units, `limit` (1-100) rows per currency; names are the reservation snapshots.

@@ -3,7 +3,7 @@
 
 [(#{email.reference.label})] : [(${v.reference()})]
 [(#{email.submitted.on(${v.createdOn()})})]
-[(#{email.expired.intro})]
+[(#{${v.text('email.expired.intro')}})]
 
 [(#{email.section.payments})]
 [# th:each="p : ${v.payments()}"]- [(${p.amount()})] — [(#{${p.methodKey()}})] — [(${p.date()})]

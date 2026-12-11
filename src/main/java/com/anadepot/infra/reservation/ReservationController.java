@@ -1,5 +1,7 @@
 package com.anadepot.infra.reservation;
 
+import com.anadepot.core.payment.model.PaymentMethod;
+import com.anadepot.core.payment.service.OnlinePaymentService.ReservationAccess;
 import com.anadepot.core.reservation.service.ReservationService;
 import com.anadepot.core.shared.DomainRuleViolation;
 import com.anadepot.core.shared.FieldValidationException;
@@ -39,9 +41,11 @@ class ReservationController {
 	private final com.anadepot.infra.config.AnaProperties properties;
 	private final CustomerViews views;
 	private final com.anadepot.core.settings.service.OrderTermsService orderTerms;
+	private final com.anadepot.core.payment.service.PaymentChoiceService paymentChoice;
 
 	ReservationController(ReservationService reservations, RateLimiter limiter, com.anadepot.infra.config.AnaProperties properties, CustomerViews views,
-			com.anadepot.core.settings.service.OrderTermsService orderTerms) {
+			com.anadepot.core.settings.service.OrderTermsService orderTerms, com.anadepot.core.payment.service.PaymentChoiceService paymentChoice) {
+		this.paymentChoice = paymentChoice;
 		this.orderTerms = orderTerms;
 		this.views = views;
 		this.reservations = reservations;
@@ -147,6 +151,56 @@ class ReservationController {
 				limiter.check("reservation.lookup.reference", "ref:" + reference);
 			}
 			throw notFound();   // whatever was not found (reference or phone), the answer is identical
+		}
+	}
+
+	record PaymentMethodRequest(String phone, String method) {
+
+		/** A phone number: never printed. */
+		@Override
+		public String toString() {
+			return "PaymentMethodRequest[redacted]";
+		}
+	}
+
+	/**
+	 * The customer chooses another way to pay an open, unpaid order (for example after an online payment failed). The same order is kept: no second order, no second stock hold. Proof of
+	 * ownership as for payments: the signed-in owner, or the phone number; every failure is the same 404.
+	 */
+	@PostMapping("/{reference}/payment-method")
+	CustomerReservationView changePaymentMethod(@org.springframework.web.bind.annotation.PathVariable String reference, @RequestBody(required = false) PaymentMethodRequest body,
+			Authentication authentication) {
+		boolean anonymous = anonymous(authentication);
+		var phone = body == null ? null : body.phone();
+		var issues = new java.util.ArrayList<FieldIssue>();
+		if (anonymous && (phone == null || phone.isBlank())) {
+			issues.add(new FieldIssue("phone", "required"));
+		} else if (phone != null && phone.length() > 40) {
+			issues.add(new FieldIssue("phone", "too_long"));
+		}
+		PaymentMethod method = null;
+		var chosen = body == null || body.method() == null ? "" : body.method().strip().toUpperCase(java.util.Locale.ROOT);
+		try {
+			method = chosen.equals("PAY_LATER") ? PaymentMethod.CASH_AT_PICKUP : PaymentMethod.valueOf(chosen);
+		} catch (IllegalArgumentException e) {
+			issues.add(new FieldIssue("method", chosen.isEmpty() ? "required" : "invalid"));
+		}
+		if (!issues.isEmpty()) {
+			throw new FieldValidationException(issues);
+		}
+		var normalized = reference.strip().toUpperCase(java.util.Locale.ROOT);
+		if (!REFERENCE.matcher(normalized).matches()) {
+			throw notFound();
+		}
+		guardReference(normalized, anonymous);
+		try {
+			var userId = anonymous ? null : java.util.UUID.fromString(authentication.getName());
+			return views.detail(paymentChoice.choose(new ReservationAccess(normalized, phone, userId), method, Actors.customerOrGuest(authentication)));
+		} catch (NotFoundException e) {
+			if (anonymous) {
+				limiter.check("reservation.lookup.reference", "ref:" + normalized);
+			}
+			throw notFound();
 		}
 	}
 

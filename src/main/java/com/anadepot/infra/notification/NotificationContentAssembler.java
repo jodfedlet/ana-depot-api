@@ -43,8 +43,12 @@ class NotificationContentAssembler {
 	private final StaffRepository staff;
 	private final ManualPaymentRepository manualPayments;
 
+	private final com.anadepot.core.settings.service.CheckoutSettingsService checkout;
+
 	NotificationContentAssembler(ReservationRepository reservations, PaymentAdminService payments, PaymentAttemptRepository attempts, StoreSettingsService settings,
-			OnlinePaymentService online, MailProperties mail, AccountIdentityRepository accounts, StaffRepository staff, ManualPaymentRepository manualPayments) {
+			OnlinePaymentService online, MailProperties mail, AccountIdentityRepository accounts, StaffRepository staff, ManualPaymentRepository manualPayments,
+			com.anadepot.core.settings.service.CheckoutSettingsService checkout) {
+		this.checkout = checkout;
 		this.manualPayments = manualPayments;
 		this.accounts = accounts;
 		this.staff = staff;
@@ -81,7 +85,7 @@ class NotificationContentAssembler {
 				.forEach(b -> balances.add(new EmailView.Balance(b.total().currency().name(), EmailFormat.money(b.total(), locale), EmailFormat.money(b.paid(), locale), EmailFormat.money(b.due(), locale), !b.due().isPositive())));
 
 		var pickupSettings = settings.getPickup();
-		var pickup = pickupOf(r, locale);
+		var pickup = r.delivery() == null ? pickupOf(r, locale) : null;
 		var support = supportOf(pickupSettings, pickup);
 
 		var paymentList = new ArrayList<EmailView.Payment>();
@@ -106,13 +110,20 @@ class NotificationContentAssembler {
 			attempt = new EmailView.Attempt(a.amount().currency().name(), EmailFormat.money(a.amount(), locale));
 		}
 		var pickupOpen = pickupSettings.availability() == PickupSettings.Availability.AVAILABLE;
-		var cardAvailable = pickupOpen && online.availability() == CheckoutGateway.Availability.AVAILABLE && !online.availableCurrencies().isEmpty();
+		var cardAvailable = (pickupOpen || r.delivery() != null) && online.availability() == CheckoutGateway.Availability.AVAILABLE && !online.availableCurrencies().isEmpty();
 		var base = mail.webBaseUrl() == null ? "" : mail.webBaseUrl().strip().replaceAll("/+$", "");
 		// the site has one address per page: `lang` tells it which language this message was written in
 		var trackUrl = base.isEmpty() ? null : base + "/reservations?lang=" + locale;
 		var firstName = r.contact().firstName() == null ? "" : r.contact().firstName().strip();
 		var view = new EmailView(locale, r.reference(), firstName, EmailFormat.date(r.createdAt(), locale), lines, totals, balances, pickup, trackUrl, reasonKey(n.type(), r), paymentList, payment,
-				attempt, cardAvailable, pickupOpen, support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
+				attempt, cardAvailable, pickupOpen && checkout.get().cashAtPickup(), support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
+		var d = r.delivery();
+		if (d != null) {
+			var place = java.util.stream.Stream.of(d.address().street(), d.address().locality(), d.address().commune(), departmentName(d.address().department()))
+					.filter(s -> s != null && !s.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+			view = view.withDelivery(new EmailView.Delivery(place, d.address().directions(), EmailFormat.money(d.fee(), locale), d.minDays(), d.maxDays(),
+					r.paymentMethod() == PaymentMethod.CASH_ON_DELIVERY));
+		}
 		if (n.type().isManualPayment()) {
 			view = view.withManual(manualSection(n, r, locale));
 		}
@@ -168,6 +179,7 @@ class NotificationContentAssembler {
 			case RESERVATION_PREPARING -> ReservationStatus.PREPARING;
 			case RESERVATION_READY_FOR_PICKUP -> ReservationStatus.READY_FOR_PICKUP;
 			case RESERVATION_COLLECTED -> ReservationStatus.COLLECTED;
+			case RESERVATION_OUT_FOR_DELIVERY -> ReservationStatus.READY_FOR_PICKUP;   // "on its way" is not sent once delivered or cancelled
 			case RESERVATION_CANCELLED -> ReservationStatus.CANCELLED;
 			case RESERVATION_EXPIRED -> ReservationStatus.EXPIRED;
 			case RESERVATION_EXPIRING -> ReservationStatus.READY_FOR_PICKUP;   // a reminder to collect is only true while it is still waiting
@@ -186,10 +198,19 @@ class NotificationContentAssembler {
 	private static String methodKey(PaymentMethod m) {
 		return switch (m) {
 			case STRIPE_CHECKOUT -> "email.method.card";
+			case CASH_ON_DELIVERY -> "email.method.cashOnDelivery";
 			case MONCASH -> "email.method.moncash";
 			case NATCASH -> "email.method.natcash";
 			default -> "email.method.cash";
 		};
+	}
+
+	/** NORD_EST -> "Nord-Est": the departments' names are the same in French, Creole and English. */
+	private static String departmentName(com.anadepot.core.delivery.model.HaitiDepartment d) {
+		if (d == com.anadepot.core.delivery.model.HaitiDepartment.GRAND_ANSE) {
+			return "Grand’Anse";
+		}
+		return java.util.Arrays.stream(d.name().split("_")).map(w -> w.charAt(0) + w.substring(1).toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.joining("-"));
 	}
 
 	private static String blankToNull(String s) {

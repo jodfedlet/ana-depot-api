@@ -3,7 +3,7 @@
 
 [(#{email.reference.label})] : [(${v.reference()})]
 [(#{email.submitted.on(${v.createdOn()})})]
-[(#{email.submitted.intro})]
+[(#{${v.text('email.submitted.intro')}})]
 
 [(#{email.section.items})]
 [# th:each="l : ${v.lines()}"]- [(${l.name()})][# th:if="${!#strings.isEmpty(l.variant())}"] ([(${l.variant()})])[/]
@@ -13,7 +13,7 @@
 [# th:each="t : ${v.totals()}"][(${t.amount()})]
 [/][(#{email.totals.note})]
 
-[(#{email.section.pickup})]
+[# th:if="${v.delivery() == null}"][(#{email.section.pickup})]
 [# th:if="${v.pickup() != null}"][(${v.pickup().storeName()})]
 [# th:if="${!#strings.isEmpty(v.pickup().address())}"][(${v.pickup().address()})]
 [/][# th:if="${!#strings.isEmpty(v.pickup().phone())}"][(${v.pickup().phone()})]
@@ -21,7 +21,12 @@
 [/][# th:if="${!#strings.isEmpty(v.pickup().info())}"][(${v.pickup().info()})]
 [/][# th:if="${!#strings.isEmpty(v.pickup().instructions())}"][(${v.pickup().instructions()})]
 [/][/][# th:if="${v.pickup() == null}"][(#{email.pickup.pending})]
-[/]
+[/][/][# th:if="${v.delivery() != null}"][(#{email.section.delivery})]
+[(${v.delivery().address()})]
+[# th:if="${!#strings.isEmpty(v.delivery().directions())}"][(${v.delivery().directions()})]
+[/][(#{email.delivery.fee(${v.delivery().fee()})})]
+[# th:if="${v.delivery().minDays() != null and v.delivery().maxDays() != null}"][(#{email.delivery.days(${v.delivery().minDays()}, ${v.delivery().maxDays()})})]
+[/][/]
 [(#{email.track.text})]
 [# th:if="${v.trackUrl() != null}"][(${v.trackUrl()})]
 [/]

@@ -50,6 +50,10 @@ final class AdminAccessRules {
 		a.requestMatchers(HttpMethod.GET, A + "/notifications", A + "/notifications/**").hasAuthority(perm(Permission.NOTIFICATIONS_VIEW));
 		a.requestMatchers(HttpMethod.POST, A + "/notifications/*/retry").hasAuthority(perm(Permission.NOTIFICATIONS_RESEND));
 
+		// delivery zones: whoever handles orders may read them (fees, coverage); only the people who set up the store change them
+		a.requestMatchers(HttpMethod.GET, A + "/delivery/**").hasAuthority(perm(Permission.RESERVATIONS));
+		a.requestMatchers(A + "/delivery/**").hasAuthority(perm(Permission.SETTINGS_MANAGE));
+
 		a.requestMatchers(A + "/settings/**").hasAuthority(perm(Permission.SETTINGS_MANAGE));
 		a.requestMatchers(A + "/staff", A + "/staff/**").hasAuthority(perm(Permission.TEAM_MANAGE));
 

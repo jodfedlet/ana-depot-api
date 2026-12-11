@@ -1,9 +1,9 @@
-[(#{email.collected.title})]
+[(#{${v.text('email.collected.title')}})]
 [# th:if="${!#strings.isEmpty(v.firstName())}"][(#{email.greeting(${v.firstName()})})][/][# th:if="${#strings.isEmpty(v.firstName())}"][(#{email.greeting.anonymous})][/]
 
 [(#{email.reference.label})] : [(${v.reference()})]
 [(#{email.submitted.on(${v.createdOn()})})]
-[(#{email.collected.intro})]
+[(#{${v.text('email.collected.intro')}})]
 
 [(#{email.section.payments})]
 [# th:each="p : ${v.payments()}"]- [(${p.amount()})] — [(#{${p.methodKey()}})] — [(${p.date()})]

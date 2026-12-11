@@ -1,6 +1,9 @@
 package com.anadepot.infra.reservation;
 
+import com.anadepot.core.delivery.model.DeliveryAddress;
 import com.anadepot.core.reservation.model.Contact;
+import com.anadepot.core.reservation.model.DeliveryDetails;
+import com.anadepot.core.reservation.model.FulfillmentMethod;
 import com.anadepot.core.reservation.model.ItemKey;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.model.ReservationLine;
@@ -43,6 +46,8 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 		e.status = r.status();
 		e.readyAt = r.readyAt();
 		e.expiresAt = r.expiresAt();
+		e.paymentMethod = r.paymentMethod();
+		e.dispatchedAt = r.dispatchedAt();
 		e.updatedAt = clock.instant();
 		// paid amounts are the cache of the ledger: refresh per currency
 		for (var t : e.totals) {
@@ -95,6 +100,20 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 		e.contactPhone = r.contact().phone();
 		e.contactEmail = r.contact().email();
 		e.pickupSnapshot = r.pickupSnapshotJson();
+		e.fulfillmentMethod = r.fulfillmentMethod();
+		var d = r.delivery();
+		if (d != null) {
+			e.deliveryZoneId = d.zoneId();
+			e.deliveryZoneName = d.zoneName();
+			e.deliveryFee = d.fee().amount();
+			e.deliveryDepartment = d.address().department();
+			e.deliveryCommune = d.address().commune();
+			e.deliveryLocality = d.address().locality();
+			e.deliveryStreet = d.address().street();
+			e.deliveryDirections = d.address().directions();
+			e.deliveryMinDays = d.minDays();
+			e.deliveryMaxDays = d.maxDays();
+		}
 		e.termsVersion = r.termsVersion();
 		e.termsAcceptedAt = r.termsAcceptedAt();
 		e.createdAt = r.createdAt();
@@ -170,6 +189,18 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 				case UNPAID -> from.append(" and not ").append(anyPaid);
 				case PARTIAL -> from.append(" and ").append(anyPaid).append(" and ").append(unsettled);
 			}
+		}
+		if (q.fulfillment() != null) {
+			from.append(" and r.fulfillmentMethod = :fulfillment");
+			params.put("fulfillment", q.fulfillment());
+		}
+		if (q.paymentMethod() != null) {
+			from.append(" and r.paymentMethod = :method");
+			params.put("method", q.paymentMethod());
+		}
+		if (q.deliveryZoneId() != null) {
+			from.append(" and r.deliveryZoneId = :zone");
+			params.put("zone", q.deliveryZoneId());
 		}
 		if (q.productId() != null) {
 			from.append(" and exists (select 1 from ReservationLineEntity l where l.reservation = r and l.productId = :productId)");
@@ -276,7 +307,11 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 		List<StatusChange> history = e.history.stream().map(h -> new StatusChange(h.fromStatus, h.toStatus, h.reasonCode, h.reasonNote, h.changedAt, new Actor(h.actorKind, h.actorUserId))).toList();
 		List<ReservationNote> notes = e.notes.stream().map(n -> new ReservationNote(n.id, n.visibility, n.body, n.createdAt, new Actor(n.authorKind, n.authorUserId))).toList();
 		var contact = new Contact(e.contactFirstName, e.contactLastName, e.contactDialCode, e.contactPhone, e.contactEmail);
-		var restored = new Reservation(e.id, e.reference, e.locale, contact, e.customerId, lines, totals, paid, e.pickupSnapshot, e.createdAt, e.status, e.readyAt, e.expiresAt, history, notes);
+		var delivery = e.fulfillmentMethod != FulfillmentMethod.DELIVERY ? null
+				: new DeliveryDetails(e.deliveryZoneId, e.deliveryZoneName, Money.of(e.deliveryFee, e.totals.getFirst().currency),
+						new DeliveryAddress(e.deliveryDepartment, e.deliveryCommune, e.deliveryLocality, e.deliveryStreet, e.deliveryDirections), e.deliveryMinDays, e.deliveryMaxDays);
+		var restored = new Reservation(e.id, e.reference, e.locale, contact, e.customerId, lines, totals, paid, e.pickupSnapshot, e.createdAt, e.status, e.readyAt, e.expiresAt, history, notes,
+				delivery, e.paymentMethod, e.dispatchedAt);
 		restored.restoreTerms(e.termsVersion, e.termsAcceptedAt);
 		return restored;
 	}

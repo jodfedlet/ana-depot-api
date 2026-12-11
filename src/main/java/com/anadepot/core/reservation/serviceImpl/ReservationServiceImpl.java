@@ -3,6 +3,12 @@ package com.anadepot.core.reservation.serviceImpl;
 import com.anadepot.core.catalog.service.CatalogService;
 import com.anadepot.core.customer.model.Customer;
 import com.anadepot.core.customer.repository.CustomerRepository;
+import com.anadepot.core.delivery.model.DeliveryQuote;
+import com.anadepot.core.delivery.service.DeliveryService;
+import com.anadepot.core.payment.model.PaymentMethod;
+import com.anadepot.core.reservation.model.DeliveryDetails;
+import com.anadepot.core.reservation.model.FulfillmentMethod;
+import com.anadepot.core.shared.money.CurrencyTotals;
 import com.anadepot.core.inventory.model.InventoryItem;
 import com.anadepot.core.inventory.model.MovementType;
 import com.anadepot.core.inventory.model.StockMovement;
@@ -73,12 +79,14 @@ public class ReservationServiceImpl implements ReservationService {
 	private final HoldPolicy holdPolicy;
 	private final ReservationLimits limits;
 	private final com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook;
+	private final DeliveryService deliveries;
 	private final SecureRandom random = new SecureRandom();
 
 	public ReservationServiceImpl(ReservationRepository reservations, InventoryRepository inventory, CatalogService catalog,
 			CustomerRepository customers, AuditRecorder audit, DomainEventRecorder events, OperationMetrics metrics,
 			IdempotencyService idempotency, TransactionBoundary tx, Clock clock, PickupSnapshotProvider pickup, NotificationRecorder notifications, HoldPolicy holdPolicy,
-			ReservationLimits limits, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook) {
+			ReservationLimits limits, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook, DeliveryService deliveries) {
+		this.deliveries = deliveries;
 		this.paymentHook = paymentHook;
 		this.limits = limits;
 		this.holdPolicy = holdPolicy;
@@ -103,17 +111,32 @@ public class ReservationServiceImpl implements ReservationService {
 		if (cmd.lines() == null || cmd.lines().isEmpty()) {
 			throw new DomainRuleViolation("cart_empty", "A reservation needs at least one line");
 		}
-		paymentHook.validateChoice(cmd.paymentMethod());   // before anything is held: an unavailable method is refused on its own, whatever the frontend showed
-		var fingerprint = cmd.paymentMethod() == null ? Fingerprint.of(cmd.lines(), cmd.contact(), cmd.locale()) : Fingerprint.of(cmd.lines(), cmd.contact(), cmd.locale(), cmd.paymentMethod());
+		var fulfillment = cmd.delivery() == null ? FulfillmentMethod.PICKUP : FulfillmentMethod.DELIVERY;
+		// before anything is held: an unavailable method is refused on its own, whatever the frontend showed
+		var method = paymentHook.resolveChoice(cmd.paymentMethod(), fulfillment, cmd.lines().getFirst().currency());
+		var fingerprint = fingerprintOf(cmd);
 		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "reservation.submit", fingerprint,
-				() -> tx.inTransaction(() -> doSubmit(cmd).id()), this::get);
+				() -> tx.inTransaction(() -> doSubmit(cmd, method).id()), this::get);
 	}
 
-	private Reservation doSubmit(SubmitReservationCommand cmd) {
+	/** The same inputs as before delivery existed give the same fingerprint; a delivery adds its address and the fee shown. */
+	private static String fingerprintOf(SubmitReservationCommand cmd) {
+		var parts = new ArrayList<Object>(java.util.List.of(cmd.lines(), cmd.contact(), cmd.locale()));
+		if (cmd.paymentMethod() != null) {
+			parts.add(cmd.paymentMethod());
+		}
+		if (cmd.delivery() != null) {
+			var a = cmd.delivery().address();   // field by field: the record's toString is redacted
+			parts.add(a.department() + "|" + a.commune() + "|" + a.locality() + "|" + a.street() + "|" + a.directions() + "|" + cmd.delivery().expectedFee());
+		}
+		return Fingerprint.of(parts.toArray());
+	}
+
+	private Reservation doSubmit(SubmitReservationCommand cmd, PaymentMethod method) {
 		var now = clock.instant();
 		enforceCurrencyAndGuestCaps(cmd);
 		// Pickup must be available; the CURRENT settings are frozen on the reservation. A caller-supplied snapshot (tests only) wins.
-		var pickupSnapshot = cmd.pickupSnapshotJson() != null ? cmd.pickupSnapshotJson() : pickup.currentSnapshotJson();
+		var pickupSnapshot = cmd.delivery() != null ? null : cmd.pickupSnapshotJson() != null ? cmd.pickupSnapshotJson() : pickup.currentSnapshotJson();
 		var lines = new ArrayList<ReservationLine>();
 		var seen = new HashSet<String>();
 		var needed = new TreeMap<ItemKey, Integer>();
@@ -130,24 +153,24 @@ public class ReservationServiceImpl implements ReservationService {
 			// The same stock position is shared by every currency: quantities of one product add up.
 			needed.merge(line.itemKey(), line.quantity(), Integer::sum);
 		}
+		var delivery = cmd.delivery() == null ? null : promisedDelivery(cmd.delivery(), CurrencyTotals.sum(lines.stream().map(ReservationLine::lineTotal).toList()));
 		for (var entry : needed.entrySet()) { // ItemKey order = lock order
 			var item = lockItem(entry.getKey());
 			inventory.save(item.reserve(entry.getValue()));
 		}
 		var contact = cmd.contact();
 		var customer = customerOf(cmd.actor(), contact, now);
-		var submitted = Reservation.submit(UUID.randomUUID(), newReference(), cmd.locale(), contact, customer.id(), lines, pickupSnapshot, now);
+		var submitted = Reservation.submit(UUID.randomUUID(), newReference(), cmd.locale(), contact, customer.id(), lines, pickupSnapshot, now, delivery, method);
 		if (cmd.termsAcknowledged()) {
 			submitted.acknowledgeTerms(cmd.termsVersion(), now);   // the terms were accepted by submitting (the REST layer refuses a request without acknowledgement when terms are published)
 		}
 		var reservation = reservations.save(submitted);
 		var submitter = cmd.actor() == null ? Actor.guest() : cmd.actor();
 		record(reservation, "reservation.submitted", "RESERVATION_SUBMITTED", submitter, null, null);
-		paymentHook.onSubmitted(reservation, cmd.paymentMethod(), submitter);   // MonCash / NatCash instructions (when chosen) and the team's alerts, in this same transaction
+		paymentHook.onSubmitted(reservation, method, submitter);   // MonCash / NatCash instructions (when chosen) and the team's alerts, in this same transaction
 		return reservation;
 	}
 
-	/**
 	/**
 	 * A signed-in customer uses their own registered record. A guest always gets a new unverified guest record: the same phone
 	 * number is not proof that this is the same person, so it never attaches the reservation to an existing customer.
@@ -199,6 +222,28 @@ public class ReservationServiceImpl implements ReservationService {
 		return actor == null || actor.kind() != ActorKind.CUSTOMER || actor.userId() == null;
 	}
 
+	/** The delivery this order gets, priced HERE from the store's zones; the client's figure is only compared with it. */
+	private DeliveryDetails promisedDelivery(SubmitReservationCommand.Delivery requested, CurrencyTotals items) {
+		var address = requested.address().requireComplete();
+		var subtotal = items.amounts().iterator().next();   // one currency per order, checked above
+		DeliveryQuote quote = deliveries.quote(address, subtotal);
+		switch (quote.status()) {
+			case DISABLED -> throw new DomainRuleViolation("delivery_unavailable", "Home delivery is not available right now");
+			case OUTSIDE_AREA -> throw new DomainRuleViolation("delivery_outside_area", "The store does not deliver to this address");
+			case ZONE_PAUSED -> throw new DomainRuleViolation("delivery_zone_paused", "Delivery to this area is paused");
+			case CURRENCY_NOT_SERVED -> throw new DomainRuleViolation("delivery_currency_unavailable", "Delivery to this area is not priced in " + subtotal.currency());
+			case BELOW_MINIMUM -> throw new DomainRuleViolation("delivery_minimum_not_reached", "Delivery to this area starts at " + quote.rate().minimumOrder());
+			case AVAILABLE -> {
+			}
+		}
+		var fee = quote.rate().fee();
+		if (requested.expectedFee() == null || requested.expectedFee().compareTo(fee.amount()) != 0) {
+			throw new DomainRuleViolation("delivery_fee_changed", "The delivery fee for this address is " + fee);
+		}
+		var zone = quote.zone();
+		return new DeliveryDetails(zone.id(), zone.name(), fee, address, zone.minDays(), zone.maxDays());
+	}
+
 	// ---- transitions ----------------------------------------------------------------------------------------
 
 	@Override
@@ -220,13 +265,25 @@ public class ReservationServiceImpl implements ReservationService {
 	public Reservation markReady(UUID id, Actor actor, Instant expiresAt, String key) {
 		return transition(id, actor, key, "ready", String.valueOf(expiresAt), r -> {
 			var now = clock.instant();
-			r.markReady(actor, now, expiresAt != null ? expiresAt : now.plus(holdPolicy.holdPeriod()));   // D6: the pickup deadline is fixed now and never moves with later settings changes
+			// D6: the pickup deadline is fixed now and never moves with later settings changes. An order already paid in full has none: the store does not release goods the customer bought.
+			var deadline = expiresAt != null ? expiresAt : r.paymentStatus() == com.anadepot.core.reservation.model.PaymentStatus.PAID ? null : now.plus(holdPolicy.holdPeriod());
+			r.markReady(actor, now, deadline);
 		}, "reservation.ready_for_pickup", "RESERVATION_READY", null);
 	}
 
 	@Override
 	public Reservation collect(UUID id, Actor actor, String key) {
 		return transition(id, actor, key, "collect", "", r -> r.collect(actor, clock.instant()), "reservation.collected", "RESERVATION_COLLECTED", null);
+	}
+
+	@Override
+	public Reservation dispatch(UUID id, Actor actor, String key) {
+		return transition(id, actor, key, "dispatch", "", r -> r.dispatch(actor, clock.instant()), "reservation.out_for_delivery", "ORDER_OUT_FOR_DELIVERY", null);
+	}
+
+	@Override
+	public Reservation deliveryFailed(UUID id, Actor actor, String reason, String key) {
+		return transition(id, actor, key, "delivery-failed", reason, r -> r.deliveryFailed(actor, clock.instant(), reason), "reservation.delivery_failed", "ORDER_DELIVERY_FAILED", reason);
 	}
 
 	@Override
@@ -374,6 +431,7 @@ public class ReservationServiceImpl implements ReservationService {
 			case "reservation.cancelled" -> NotificationType.RESERVATION_CANCELLED;
 			case "reservation.expired" -> NotificationType.RESERVATION_EXPIRED;
 			case "reservation.cancelled_by_customer" -> NotificationType.RESERVATION_CANCELLED_BY_CUSTOMER;
+			case "reservation.out_for_delivery" -> NotificationType.RESERVATION_OUT_FOR_DELIVERY;
 			default -> null;
 		};
 	}
@@ -388,9 +446,14 @@ public class ReservationServiceImpl implements ReservationService {
 		payload.put("totals", totals); // no personal data in events: consumers load the reservation by id
 		events.record(new DomainEvent(eventType, "reservation", r.id(), r.history().size(), payload));
 		// The customer message is recorded in THIS transaction (it commits or rolls back with the operation) and is sent later by the dispatcher, never here.
-		var notification = notificationOf(eventType);
+		// a packed delivery order is not "ready for pickup": its customer is told when it leaves
+		var notification = r.fulfillmentMethod() == FulfillmentMethod.DELIVERY && eventType.equals("reservation.ready_for_pickup") ? null : notificationOf(eventType);
 		if (notification != null) {
-			notifications.record(NotificationRequest.reservation(notification, r.id(), r.locale(), r.contact().email()));
+			var request = NotificationRequest.reservation(notification, r.id(), r.locale(), r.contact().email());
+			if (notification == NotificationType.RESERVATION_OUT_FOR_DELIVERY) {   // an order sent out a second time (after a failed delivery) is announced again
+				request = new NotificationRequest(request.type(), request.reservationId(), null, null, request.locale(), request.recipientEmail(), request.dedupeKey() + ":" + r.history().size(), null);
+			}
+			notifications.record(request);
 		}
 		Map<String, Object> previous = before == null ? Map.of() : Map.of("status", before.name());
 		audit.record(AuditEvent.of(auditAction, "reservation", r.id(), actor, previous, Map.of("status", r.status().name(), "reference", r.reference()), reason));

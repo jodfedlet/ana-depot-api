@@ -1,5 +1,6 @@
 package com.anadepot.core.reservation.model;
 
+import com.anadepot.core.payment.model.PaymentMethod;
 import com.anadepot.core.shared.Actor;
 import com.anadepot.core.shared.DomainRuleViolation;
 import com.anadepot.core.shared.money.CurrencyTotals;
@@ -13,7 +14,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * A reservation: the customer's request to collect goods at the store.
+ * A customer's ORDER (the code keeps its historical name): goods bought online, received by pickup at the store or by home delivery.
  *
  * <pre>
  * PENDING_REVIEW --accept--> CONFIRMED --startPreparing--> PREPARING --markReady--> READY_FOR_PICKUP --collect--> COLLECTED
@@ -22,7 +23,9 @@ import java.util.UUID;
  *      +----------- cancel (reason) from any open status -------------> CANCELLED
  *                   expire (system, from CONFIRMED/READY; timing is NOT decided) -> EXPIRED
  * </pre>
- * Totals and balances are per currency ({@link CurrencyTotals}); there is no single total. Payment status is derived.
+ * Fulfillment is separate from the order status and from payment ({@link #fulfillmentStatus}). A delivery order is "ready" when it is packed; it is then dispatched (out for delivery)
+ * and finally collected, which for a delivery means delivered. Goods never leave on delivery unpaid unless the customer chose cash on delivery.
+ * Totals and balances are per currency ({@link CurrencyTotals}); the total of a delivery order includes its fee, in the same currency. Payment status is derived.
  * Open statuses hold stock; leaving them by reject/cancel/expire releases it, collecting hands it over.
  * Not modelled (undecided): who may do what (roles), the hold period, the customer-cancellation policy.
  */
@@ -45,19 +48,29 @@ public final class Reservation {
 	private Instant termsAcceptedAt;
 	private final List<StatusChange> history;
 	private final List<ReservationNote> notes;
+	private final DeliveryDetails delivery;
+	private PaymentMethod paymentMethod;
+	private Instant dispatchedAt;
 
+	/** A pickup order without a recorded payment choice. */
 	public Reservation(UUID id, String reference, String locale, Contact contact, UUID customerId, List<ReservationLine> lines,
 			CurrencyTotals totals, CurrencyTotals paid, String pickupSnapshotJson, Instant createdAt, ReservationStatus status,
 			Instant readyAt, Instant expiresAt, List<StatusChange> history, List<ReservationNote> notes) {
+		this(id, reference, locale, contact, customerId, lines, totals, paid, pickupSnapshotJson, createdAt, status, readyAt, expiresAt, history, notes, null, null, null);
+	}
+
+	public Reservation(UUID id, String reference, String locale, Contact contact, UUID customerId, List<ReservationLine> lines,
+			CurrencyTotals totals, CurrencyTotals paid, String pickupSnapshotJson, Instant createdAt, ReservationStatus status,
+			Instant readyAt, Instant expiresAt, List<StatusChange> history, List<ReservationNote> notes, DeliveryDetails delivery, PaymentMethod paymentMethod, Instant dispatchedAt) {
 		if (lines.isEmpty()) {
 			throw new DomainRuleViolation("cart_empty", "A reservation needs at least one line");
 		}
-		if (pickupSnapshotJson == null || pickupSnapshotJson.isBlank()) {
+		if (delivery == null && (pickupSnapshotJson == null || pickupSnapshotJson.isBlank())) {
 			throw new DomainRuleViolation("pickup_required", "Pickup information must be snapshotted on the reservation");
 		}
-		var expected = CurrencyTotals.sum(lines.stream().map(ReservationLine::lineTotal).toList());
+		var expected = totalOf(lines, delivery);
 		if (!expected.equals(totals)) {
-			throw new DomainRuleViolation("totals_mismatch", "Reservation totals must equal the per-currency sum of the lines");
+			throw new DomainRuleViolation("totals_mismatch", "Order totals must equal the per-currency sum of the lines and the delivery fee");
 		}
 		this.id = id;
 		this.reference = reference;
@@ -74,15 +87,34 @@ public final class Reservation {
 		this.expiresAt = expiresAt;
 		this.history = new ArrayList<>(history);
 		this.notes = new ArrayList<>(notes);
+		this.delivery = delivery;
+		this.paymentMethod = paymentMethod;
+		this.dispatchedAt = dispatchedAt;
+	}
+
+	private static CurrencyTotals totalOf(List<ReservationLine> lines, DeliveryDetails delivery) {
+		var items = CurrencyTotals.sum(lines.stream().map(ReservationLine::lineTotal).toList());
+		if (delivery == null) {
+			return items;
+		}
+		if (!items.has(delivery.fee().currency())) {
+			throw new DomainRuleViolation("currency_invalid", "The delivery fee must be in the currency of the order");
+		}
+		return items.plus(delivery.fee());
 	}
 
 	/** A new reservation: always PENDING_REVIEW and unpaid, whatever the caller says. */
 	public static Reservation submit(UUID id, String reference, String locale, Contact contact, UUID customerId,
 			List<ReservationLine> lines, String pickupSnapshotJson, Instant now) {
-		var totals = CurrencyTotals.sum(lines.stream().map(ReservationLine::lineTotal).toList());
+		return submit(id, reference, locale, contact, customerId, lines, pickupSnapshotJson, now, null, null);
+	}
+
+	/** A new order; {@code delivery} null = pickup at the store. */
+	public static Reservation submit(UUID id, String reference, String locale, Contact contact, UUID customerId,
+			List<ReservationLine> lines, String pickupSnapshotJson, Instant now, DeliveryDetails delivery, PaymentMethod paymentMethod) {
 		var created = new StatusChange(null, ReservationStatus.PENDING_REVIEW, null, null, now, Actor.guest());
-		return new Reservation(id, reference, locale, contact, customerId, lines, totals, CurrencyTotals.empty(), pickupSnapshotJson, now,
-				ReservationStatus.PENDING_REVIEW, null, null, List.of(created), List.of());
+		return new Reservation(id, reference, locale, contact, customerId, lines, totalOf(lines, delivery), CurrencyTotals.empty(), delivery == null ? pickupSnapshotJson : "{}", now,
+				ReservationStatus.PENDING_REVIEW, null, null, List.of(created), List.of(), delivery, paymentMethod, null);
 	}
 
 	/** Records that the customer accepted the terms at {@code at}; {@code version} is the configured terms version (null when none is configured). Set once, at submission. */
@@ -128,12 +160,36 @@ public final class Reservation {
 	public void markReady(Actor actor, Instant now, Instant expiresAt) {
 		require(status == ReservationStatus.CONFIRMED || status == ReservationStatus.PREPARING, "Only a confirmed or preparing reservation can be marked ready");
 		this.readyAt = now;
-		this.expiresAt = expiresAt;
+		this.expiresAt = delivery == null ? expiresAt : null;   // a delivery order is brought to the customer: there is no pickup deadline
 		move(ReservationStatus.READY_FOR_PICKUP, null, null, now, actor);
 	}
 
+	/** The packed delivery order leaves with the driver. Unpaid goods leave only when the customer chose to pay the driver. */
+	public void dispatch(Actor actor, Instant now) {
+		require(delivery != null, "Only a delivery order can be sent out for delivery");
+		require(status == ReservationStatus.READY_FOR_PICKUP, "Only a prepared order can be sent out for delivery");
+		require(dispatchedAt == null, "This order is already out for delivery");
+		if (paymentStatus() != PaymentStatus.PAID && paymentMethod != PaymentMethod.CASH_ON_DELIVERY) {
+			throw new DomainRuleViolation("payment_required", "The order must be paid before it leaves, unless the customer pays on delivery");
+		}
+		this.dispatchedAt = now;
+		history.add(new StatusChange(status, status, "OUT_FOR_DELIVERY", null, now, actor));
+	}
+
+	/** The driver could not hand the order over: it is back at the store, ready to be sent again or cancelled. */
+	public void deliveryFailed(Actor actor, Instant now, String reason) {
+		require(dispatchedAt != null && status == ReservationStatus.READY_FOR_PICKUP, "Only an order out for delivery can fail to be delivered");
+		if (reason == null || reason.isBlank()) {
+			throw new DomainRuleViolation("reason_required", "Say why the delivery failed");
+		}
+		this.dispatchedAt = null;
+		history.add(new StatusChange(status, status, "DELIVERY_FAILED", reason.strip(), now, actor));
+	}
+
+	/** The customer has the goods: collected at the store, or delivered. */
 	public void collect(Actor actor, Instant now) {
 		require(status == ReservationStatus.READY_FOR_PICKUP, "Only a ready reservation can be collected");
+		require(delivery == null || dispatchedAt != null, "A delivery order is marked delivered only after it was sent out");
 		if (paymentStatus() != PaymentStatus.PAID) {
 			throw new DomainRuleViolation("payment_required", "Every currency must be paid before collection");
 		}
@@ -173,6 +229,44 @@ public final class Reservation {
 			throw new DomainRuleViolation("note_empty", "A note cannot be empty");
 		}
 		notes.add(new ReservationNote(UUID.randomUUID(), visibility, body.strip(), now, author));
+	}
+
+	// ---- fulfillment and payment choice ----------------------------------------------------------------------
+
+	public FulfillmentMethod fulfillmentMethod() {
+		return delivery == null ? FulfillmentMethod.PICKUP : FulfillmentMethod.DELIVERY;
+	}
+
+	public FulfillmentStatus fulfillmentStatus() {
+		return switch (status) {
+			case PENDING_REVIEW, CONFIRMED -> FulfillmentStatus.NOT_STARTED;
+			case PREPARING -> FulfillmentStatus.PREPARING;
+			case READY_FOR_PICKUP -> delivery == null ? FulfillmentStatus.READY_FOR_PICKUP : dispatchedAt == null ? FulfillmentStatus.READY_FOR_DISPATCH : FulfillmentStatus.OUT_FOR_DELIVERY;
+			case COLLECTED -> delivery == null ? FulfillmentStatus.PICKED_UP : FulfillmentStatus.DELIVERED;
+			case REJECTED, CANCELLED, EXPIRED -> FulfillmentStatus.CANCELLED;
+		};
+	}
+
+	/** Online payment is open once the order is ready, and from the moment of ordering for a customer who chose to pay online. */
+	public boolean acceptsOnlinePayment() {
+		return status == ReservationStatus.READY_FOR_PICKUP || paymentMethod == PaymentMethod.STRIPE_CHECKOUT && status.isOpen();
+	}
+
+	/** The customer may choose another way to pay while the order is open and no money has been recorded. */
+	public boolean mayChangePaymentMethod() {
+		return status.isOpen() && paymentStatus() == PaymentStatus.UNPAID;
+	}
+
+	public void changePaymentMethod(PaymentMethod method) {
+		if (!mayChangePaymentMethod()) {
+			throw new DomainRuleViolation("invalid_status", "The payment method of this order can no longer be changed");
+		}
+		this.paymentMethod = method;
+	}
+
+	/** The goods without the delivery fee. */
+	public CurrencyTotals itemsSubtotal() {
+		return CurrencyTotals.sum(lines.stream().map(ReservationLine::lineTotal).toList());
 	}
 
 	// ---- money -----------------------------------------------------------------------------------------------
@@ -259,4 +353,9 @@ public final class Reservation {
 	public Instant expiresAt() { return expiresAt; }
 	public List<StatusChange> history() { return List.copyOf(history); }
 	public List<ReservationNote> notes() { return List.copyOf(notes); }
+	/** Null for a pickup order. */
+	public DeliveryDetails delivery() { return delivery; }
+	/** How the customer chose to pay; null on orders placed before the choice was recorded. */
+	public PaymentMethod paymentMethod() { return paymentMethod; }
+	public Instant dispatchedAt() { return dispatchedAt; }
 }

@@ -271,6 +271,27 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 		return body(get("/api/v1/store/payment-options", null).andExpect(status().isOk()).andReturn());
 	}
 
+	// ---- the customer changes how they pay -------------------------------------------------------------------------------
+
+	private ResultActions choose(Reserved r, String method) throws Exception {
+		return post("/api/v1/reservations/" + r.reference() + "/payment-method", Map.of("phone", r.phone(), "method", method), null, null);
+	}
+
+	@Test
+	void unclaimedInstructionsAreReplacedWhenTheMethodChanges_butNotOnceAReceiptWasSent() throws Exception {
+		var r = reserve("MONCASH");
+		assertThat(paymentOf(r).get("method").asString()).isEqualTo("MONCASH");
+		choose(r, "NATCASH").andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethod").value("NATCASH")).andExpect(jsonPath("$.manualPayment.method").value("NATCASH"));
+		assertThat(paymentOf(r).get("method").asString()).isEqualTo("NATCASH");
+		choose(r, "PAY_LATER").andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethod").value("CASH_AT_PICKUP"));
+		assertThat(paymentOf(r).get("status").asString()).isEqualTo("CANCELLED");
+
+		var claimed = reserve("MONCASH");
+		submitReceipt(claimed);
+		choose(claimed, "NATCASH").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("payment_in_progress"));
+		assertThat(paymentOf(claimed).get("status").asString()).isEqualTo("RECEIPT_SUBMITTED");
+	}
+
 	// ---- selection and availability (the backend decides, not the frontend) -----------------------------------------------
 
 	@Test

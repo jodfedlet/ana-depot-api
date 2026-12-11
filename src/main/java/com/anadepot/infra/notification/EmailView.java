@@ -8,20 +8,31 @@ import java.util.List;
  */
 public record EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup,
 		String trackUrl, String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support,
-		String termsUrl, String privacyUrl, String brandName, String expiresOn, String roleKey, String actionUrl, ManualPayment manual) {
+		String termsUrl, String privacyUrl, String brandName, String expiresOn, String roleKey, String actionUrl, ManualPayment manual, Delivery delivery) {
 
 	/** A reservation or account message without a MonCash / NatCash section. */
 	public EmailView(String locale, String reference, String firstName, String createdOn, List<Line> lines, List<Total> totals, List<Balance> balances, Pickup pickup, String trackUrl,
 			String reasonKey, List<Payment> payments, Payment payment, Attempt attempt, boolean cardAvailable, boolean pickupPayAvailable, Support support, String termsUrl, String privacyUrl,
 			String brandName, String expiresOn, String roleKey, String actionUrl) {
 		this(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support, termsUrl,
-				privacyUrl, brandName, expiresOn, roleKey, actionUrl, null);
+				privacyUrl, brandName, expiresOn, roleKey, actionUrl, null, null);
 	}
 
 	/** The same reservation message with the MonCash / NatCash section of one payment. */
 	public EmailView withManual(ManualPayment manual) {
 		return new EmailView(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support,
-				termsUrl, privacyUrl, brandName, expiresOn, roleKey, actionUrl, manual);
+				termsUrl, privacyUrl, brandName, expiresOn, roleKey, actionUrl, manual, delivery);
+	}
+
+	/** The same message for a home-delivery order: the delivery address replaces the pickup details. */
+	public EmailView withDelivery(Delivery delivery) {
+		return new EmailView(locale, reference, firstName, createdOn, lines, totals, balances, pickup, trackUrl, reasonKey, payments, payment, attempt, cardAvailable, pickupPayAvailable, support,
+				termsUrl, privacyUrl, brandName, expiresOn, roleKey, actionUrl, manual, delivery);
+	}
+
+	/** The message key to print: delivery orders have their own wording where "collect at the store" would be wrong. */
+	public String text(String key) {
+		return delivery == null ? key : key + ".delivery";
 	}
 
 	/** A reservation message: no account fields. */
@@ -46,6 +57,10 @@ public record EmailView(String locale, String reference, String firstName, Strin
 	 * store gave (only rejection and "send a new receipt" print it). {@code resubmissionAllowed}: whether the customer may still send a receipt.
 	 */
 	public record ManualPayment(String methodKey, String amount, String recipientPhone, String reason, boolean resubmissionAllowed) {
+	}
+
+	/** Where a delivery order goes, as snapshotted on it. {@code payOnDelivery}: the customer chose to pay the driver. */
+	public record Delivery(String address, String directions, String fee, Integer minDays, Integer maxDays, boolean payOnDelivery) {
 	}
 
 	/** One reservation line as it was snapshotted: name, variant, quantity, selling unit, and the unit price and subtotal in the line's own currency. */

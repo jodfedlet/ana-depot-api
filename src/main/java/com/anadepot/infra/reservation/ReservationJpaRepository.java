@@ -36,7 +36,8 @@ interface ReservationJpaRepository extends JpaRepository<ReservationEntity, UUID
 			""", nativeQuery = true)
 	long countPendingGuest(@org.springframework.data.repository.query.Param("dial") String dial, @org.springframework.data.repository.query.Param("phone") String phone);
 
-	@Query("select r.id from ReservationEntity r where r.status = 'PENDING_REVIEW' and r.createdAt <= :cutoff order by r.createdAt")
+	// an order the customer already paid something on is never dropped by the system: staff decide
+	@Query("select r.id from ReservationEntity r where r.status = 'PENDING_REVIEW' and r.createdAt <= :cutoff and not exists (select 1 from ReservationTotalEntity t where t.reservation = r and t.paidAmount > 0) order by r.createdAt")
 	java.util.List<java.util.UUID> pendingPastReview(@org.springframework.data.repository.query.Param("cutoff") java.time.Instant cutoff, org.springframework.data.domain.Pageable page);
 
 	@Query("select r.id from ReservationEntity r where r.status = 'READY_FOR_PICKUP' and r.expiresAt is not null and r.expiresAt <= :now order by r.expiresAt")

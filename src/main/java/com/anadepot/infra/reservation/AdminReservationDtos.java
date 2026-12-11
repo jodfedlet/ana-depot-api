@@ -1,5 +1,6 @@
 package com.anadepot.infra.reservation;
 
+import com.anadepot.core.payment.model.PaymentMethod;
 import com.anadepot.core.reservation.model.PaymentStatus;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.model.ReservationNote;
@@ -28,6 +29,9 @@ final class AdminReservationDtos {
 	}
 
 	record CancelRequest(String reason) {
+	}
+
+	record DeliveryFailedRequest(String reason) {
 	}
 
 	record NoteRequest(String visibility, String body) {
@@ -67,17 +71,30 @@ final class AdminReservationDtos {
 	record Terms(String version, Instant acceptedAt) {
 	}
 
-	record Summary(UUID id, String reference, String status, String paymentStatus, Instant createdAt, Contact contact, int lineCount, int unitCount, List<Balance> balances) {
+	record Summary(UUID id, String reference, String status, String paymentStatus, Instant createdAt, Contact contact, int lineCount, int unitCount, List<Balance> balances,
+			String fulfillmentMethod, String fulfillmentStatus, String paymentMethod, String deliveryZoneName) {
+	}
+
+	record Delivery(UUID zoneId, String zoneName, String currency, String fee, String department, String commune, String locality, String street, String directions, Integer minDays,
+			Integer maxDays, Instant dispatchedAt) {
+
+		/** Personal data: never printed. */
+		@Override
+		public String toString() {
+			return "Delivery[redacted]";
+		}
 	}
 
 	record Detail(UUID id, String reference, String status, String paymentStatus, String locale, Instant createdAt, Instant readyAt, Instant expiresAt, UUID customerId, Contact contact,
-			List<Line> lines, List<Balance> balances, Map<String, Object> pickup, Terms terms, List<Change> history, List<Note> notes, List<String> allowedActions, List<Amount> refundDue, List<Amount> refundedInProvider) {
+			List<Line> lines, List<Balance> balances, Map<String, Object> pickup, Terms terms, List<Change> history, List<Note> notes, List<String> allowedActions, List<Amount> refundDue, List<Amount> refundedInProvider,
+			String fulfillmentMethod, String fulfillmentStatus, String paymentMethod, Delivery delivery) {
 	}
 
 	// ---- mapping ----
 
 	static Summary summary(Reservation r) {
-		return new Summary(r.id(), r.reference(), r.status().name(), r.paymentStatus().name(), r.createdAt(), contact(r), r.lines().size(), r.lines().stream().mapToInt(l -> l.quantity()).sum(), balances(r));
+		return new Summary(r.id(), r.reference(), r.status().name(), r.paymentStatus().name(), r.createdAt(), contact(r), r.lines().size(), r.lines().stream().mapToInt(l -> l.quantity()).sum(), balances(r),
+				r.fulfillmentMethod().name(), r.fulfillmentStatus().name(), r.paymentMethod() == null ? null : r.paymentMethod().name(), r.delivery() == null ? null : r.delivery().zoneName());
 	}
 
 	static Detail detail(Reservation r, com.anadepot.core.payment.service.PaymentAdminService.RefundPosition refunds) {
@@ -85,10 +102,11 @@ final class AdminReservationDtos {
 		return new Detail(r.id(), r.reference(), r.status().name(), r.paymentStatus().name(), r.locale(), r.createdAt(), r.readyAt(), r.expiresAt(), r.customerId(), contact(r),
 				r.lines().stream().map(l -> new Line(l.id(), l.productId(), l.variantId(), l.productName(), l.productSku(), l.variantLabel(), l.unit().name(), l.quantity(),
 						l.unitPrice().currency().name(), l.unitPrice().amount().toPlainString(), l.pricingKind().name(), l.tierMinQuantity(), l.lineTotal().amount().toPlainString())).toList(),
-				balances(r), Json.readMap(r.pickupSnapshotJson()), terms, r.history().stream().map(AdminReservationDtos::change).toList(),
+				balances(r), r.delivery() == null ? Json.readMap(r.pickupSnapshotJson()) : null, terms, r.history().stream().map(AdminReservationDtos::change).toList(),
 				r.notes().stream().sorted(Comparator.comparing(ReservationNote::at)).map(AdminReservationDtos::note).toList(), allowedActions(r),
 				refunds.due().stream().map(m -> new Amount(m.currency().name(), m.amount().toPlainString())).toList(),
-				refunds.observedRefunded().stream().map(m -> new Amount(m.currency().name(), m.amount().toPlainString())).toList());
+				refunds.observedRefunded().stream().map(m -> new Amount(m.currency().name(), m.amount().toPlainString())).toList(),
+				r.fulfillmentMethod().name(), r.fulfillmentStatus().name(), r.paymentMethod() == null ? null : r.paymentMethod().name(), delivery(r));
 	}
 
 	/** What the current state lets staff do next (the server still enforces every rule; this only saves the screen from guessing). */
@@ -105,8 +123,20 @@ final class AdminReservationDtos {
 			}
 			case PREPARING -> actions.add("MARK_READY");
 			case READY_FOR_PICKUP -> {
-				if (r.paymentStatus() == PaymentStatus.PAID) {
-					actions.add("COLLECT");
+				boolean paid = r.paymentStatus() == PaymentStatus.PAID;
+				if (r.delivery() == null) {
+					if (paid) {
+						actions.add("COLLECT");
+					}
+				} else if (r.dispatchedAt() == null) {
+					if (paid || r.paymentMethod() == PaymentMethod.CASH_ON_DELIVERY) {
+						actions.add("DISPATCH");
+					}
+				} else {
+					if (paid) {
+						actions.add("COLLECT");   // delivered
+					}
+					actions.add("DELIVERY_FAILED");
 				}
 			}
 			default -> {
@@ -117,6 +147,12 @@ final class AdminReservationDtos {
 		}
 		actions.add("ADD_NOTE");
 		return actions;
+	}
+
+	private static Delivery delivery(Reservation r) {
+		var d = r.delivery();
+		return d == null ? null : new Delivery(d.zoneId(), d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department().name(), d.address().commune(),
+				d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt());
 	}
 
 	private static Contact contact(Reservation r) {

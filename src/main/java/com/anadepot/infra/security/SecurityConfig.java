@@ -49,6 +49,8 @@ class SecurityConfig {
 						// MonCash / NatCash: the customer's own payment (ownership = reference + phone, or the signed-in owner, checked in the use case)
 						.requestMatchers(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/status", "/api/v1/reservations/*/manual-payment/receipt",
 								"/api/v1/reservations/*/manual-payment/receipts/*/content").permitAll()
+						// what a cart would cost (nothing is stored) and a guest changing how they pay (reference + phone, like the endpoints above)
+						.requestMatchers(HttpMethod.POST, "/api/v1/store/checkout-quote", "/api/v1/reservations/*/payment-method").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe").permitAll()
 						// the sign-in provider's user webhook: authenticated by a shared secret header inside the controller (404 when no secret is configured)
 						.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/supabase/auth").permitAll()

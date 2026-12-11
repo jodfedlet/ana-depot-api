@@ -50,7 +50,7 @@ Written for: the shop owner (no technical knowledge assumed). Technical readers:
 - **Affected components:** *Backend:* one rule in `PaymentServiceImpl.record` (core) + error code and fr/ht message; *Database:* none; *Frontend:* `features/admin/payment-panel.tsx` (pre-fill, maximum, message), `apiErrors` fr+ht; *Docs:* `domain.md`; *Tests:* **protected regression tests** `AdminPaymentApiIntegrationTest` / `PaymentLedgerIntegrationTest` currently assert that an overpayment is accepted (documented behaviour); changing them is a business-behaviour change that needs your explicit approval, as required by the repository rules. Reports and reconciliation are unaffected.
 
 ### D4. Online payment before the order is ready
-- **STATUS: APPROVED (recommendation) and in force.** Online payment opens only when the reservation is ready for pickup.
+- **STATUS: CHANGED by the owner's online-store request (2026-12-10).** When the customer chooses card at checkout, online payment starts right after the order is created. Orders that did not choose card keep the earlier rule (payable once ready). A rejected, cancelled or expired order that was paid by card shows "refund due" (D1: refunds are made in the Stripe dashboard); confirm this is acceptable before enabling Stripe in production. The text below records the earlier decision.
 - **Why:** paying earlier reduces no-shows; paying too early risks paying for something the store later cannot supply.
 - **Now:** online payment opens only when the reservation is **ready for pickup**.
 - **Recommended default:** keep it (the customer pays only for stock the store has confirmed and set aside).
@@ -87,6 +87,11 @@ Written for: the shop owner (no technical knowledge assumed). Technical readers:
 - **Now:** a pickup change in settings applies to **new** reservations only; each reservation keeps the address it was made with. There is no way to change it for one reservation.
 - **Recommended default:** staff can edit one reservation's pickup note with a reason (audited) and the customer sees it.
 - **Question:** is this needed at launch?
+
+### D23. Online store with home delivery: owner request of 2026-12-10
+- Ana Dépôt sells online; customers order and receive by home delivery or store pickup. This replaces "reservation first, no delivery".
+- Safe defaults until the owner configures them: delivery **off**, no delivery zone, cash on delivery **off**, cash at pickup on.
+- **Still open for the owner:** the zones and fees; whether staff acceptance of each new order should stay (it still exists: pending review -> confirmed); the guest limits kept from the reservation model (5 units per item, 2 pending orders per phone number), which may be too low for a shop; refund handling for rejected prepaid orders; delivery terms in the legal pages.
 
 ## C. Catalog and prices
 

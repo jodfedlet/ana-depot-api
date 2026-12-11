@@ -132,8 +132,14 @@
 <!--/* paymentOptions(): only the methods that really exist right now */-->
 <th:block th:fragment="paymentOptions">
   <h2 style="margin:22px 0 8px 0;font-size:17px;color:#0b3732;" th:text="#{email.section.paymentOptions}">Comment payer</h2>
-  <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:if="${v.cardAvailable()}" th:text="#{email.pay.both}">Carte ou magasin</p>
-  <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:if="${!v.cardAvailable() and v.pickupPayAvailable()}" th:text="#{email.pay.pickup}">Au magasin</p>
+  <th:block th:if="${v.delivery() == null}">
+    <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:if="${v.cardAvailable()}" th:text="#{email.pay.both}">Carte ou magasin</p>
+    <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:if="${!v.cardAvailable() and v.pickupPayAvailable()}" th:text="#{email.pay.pickup}">Au magasin</p>
+  </th:block>
+  <th:block th:if="${v.delivery() != null}">
+    <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:if="${v.delivery().payOnDelivery()}" th:text="#{email.pay.onDelivery}">À la livraison</p>
+    <p style="margin:0 0 8px 0;font-size:15px;line-height:22px;" th:unless="${v.delivery().payOnDelivery()}" th:text="#{email.pay.beforeDelivery}">Avant l’expédition</p>
+  </th:block>
   <div style="height:14px;line-height:14px;font-size:14px;" aria-hidden="true">&nbsp;</div>
 </th:block>
 
@@ -166,6 +172,17 @@
 
 <!--/* pickup(): the pickup details exactly as snapshotted on the reservation; a clear statement when there are none */-->
 <th:block th:fragment="pickup">
+  <th:block th:if="${v.delivery() != null}">
+    <h2 style="margin:22px 0 8px 0;font-size:17px;color:#0b3732;" th:text="#{email.section.delivery}">Livraison à domicile</h2>
+    <div style="font-size:15px;line-height:22px;">
+      <div style="font-weight:bold;" th:text="${v.delivery().address()}">Adresse</div>
+      <div th:if="${!#strings.isEmpty(v.delivery().directions())}" th:text="${v.delivery().directions()}">Indications</div>
+      <div th:text="#{email.delivery.fee(${v.delivery().fee()})}">Frais</div>
+      <div th:if="${v.delivery().minDays() != null and v.delivery().maxDays() != null}" th:text="#{email.delivery.days(${v.delivery().minDays()}, ${v.delivery().maxDays()})}">Délai</div>
+    </div>
+    <div style="height:14px;line-height:14px;font-size:14px;" aria-hidden="true">&nbsp;</div>
+  </th:block>
+  <th:block th:if="${v.delivery() == null}">
   <h2 style="margin:22px 0 8px 0;font-size:17px;color:#0b3732;" th:text="#{email.section.pickup}">Retrait</h2>
   <div th:if="${v.pickup() != null}" style="font-size:15px;line-height:22px;">
     <div style="font-weight:bold;" th:text="${v.pickup().storeName()}">Magasin</div>
@@ -179,6 +196,7 @@
   </div>
   <p th:if="${v.pickup() == null}" style="margin:0;font-size:15px;line-height:22px;" th:text="#{email.pickup.pending}">Les informations de retrait seront confirmées.</p>
   <div style="height:14px;line-height:14px;font-size:14px;" aria-hidden="true">&nbsp;</div>
+  </th:block>
 </th:block>
 
 <!--/* payments(): money actually recorded, each in its own currency and labelled with its real method */-->

@@ -33,6 +33,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			new Rule(HttpMethod.POST, "/api/v1/reservations", "reservation.submit"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/lookup", "reservation.lookup"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/cancel", "reservation.lookup"),   // same proof of ownership (reference + phone), same throttle   // POST: the phone number must not travel in a URL
+			new Rule(HttpMethod.POST, "/api/v1/reservations/*/payment-method", "reservation.lookup"),   // same proof of ownership, same throttle
+			new Rule(HttpMethod.POST, "/api/v1/store/checkout-quote", "checkout.quote"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/payments/checkout-session", "payment.checkout"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/payments/status", "payment.status"),
 			new Rule(HttpMethod.POST, "/api/v1/reservations/*/manual-payment/receipt", "payment.receipt"),

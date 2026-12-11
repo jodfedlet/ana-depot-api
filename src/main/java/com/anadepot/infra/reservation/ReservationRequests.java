@@ -39,8 +39,20 @@ public final class ReservationRequests {
 		}
 	}
 
-	/** {@code paymentMethod}: MONCASH or NATCASH to pay outside the platform and send a receipt; PAY_LATER or absent = reservation only (pay at pickup). Availability is enforced by the server. */
-	public record CreateReservationRequest(List<LineRequest> lines, ContactRequest contact, String locale, Boolean acknowledgedTerms, String paymentMethod) {
+	/**
+	 * {@code delivery} present = home delivery, absent = pickup. {@code paymentMethod}: STRIPE_CHECKOUT, MONCASH, NATCASH or CASH_ON_DELIVERY; PAY_LATER or absent = pay at the store when
+	 * collecting (pickup only). Availability is enforced by the server.
+	 */
+	public record CreateReservationRequest(List<LineRequest> lines, ContactRequest contact, String locale, Boolean acknowledgedTerms, String paymentMethod, DeliveryRequest delivery) {
+	}
+
+	/** {@code expectedFee}: the fee the customer was shown (from the checkout quote), as decimal text. It is only compared: the server computes the fee. */
+	public record DeliveryRequest(String department, String commune, String locality, String street, String directions, String expectedFee) {
+		/** Personal data: never printed. */
+		@Override
+		public String toString() {
+			return "DeliveryRequest[redacted]";
+		}
 	}
 
 	public record LookupRequest(String reference, String phone) {
@@ -114,17 +126,62 @@ public final class ReservationRequests {
 		if (!chosen.isEmpty() && !chosen.equals("PAY_LATER")) {
 			try {
 				paymentMethod = com.anadepot.core.payment.model.PaymentMethod.valueOf(chosen);
-				if (!paymentMethod.isManual()) {
-					issues.add(new FieldIssue("paymentMethod", "invalid"));   // cash is the default and Stripe is paid after the reservation is ready, never chosen here
+				if (paymentMethod == com.anadepot.core.payment.model.PaymentMethod.CASH_AT_PICKUP) {
+					issues.add(new FieldIssue("paymentMethod", "invalid"));   // paying at the store is spelled PAY_LATER (or left out)
 				}
 			} catch (IllegalArgumentException e) {
 				issues.add(new FieldIssue("paymentMethod", "invalid"));
 			}
 		}
+		var delivery = body.delivery() == null ? null : delivery(body.delivery(), issues);
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		return new SubmitReservationCommand(List.copyOf(lines), contact, locale, null, actor, idempotencyKey).withPaymentMethod(paymentMethod);
+		return new SubmitReservationCommand(List.copyOf(lines), contact, locale, null, actor, idempotencyKey).withPaymentMethod(paymentMethod).withDelivery(delivery);
+	}
+
+	private static SubmitReservationCommand.Delivery delivery(DeliveryRequest d, List<FieldIssue> issues) {
+		int before = issues.size();
+		var department = department("delivery.department", d.department(), issues);
+		text("delivery.commune", d.commune(), 80, true, issues);
+		text("delivery.locality", d.locality(), 80, false, issues);
+		text("delivery.street", d.street(), 200, true, issues);
+		text("delivery.directions", d.directions(), 500, false, issues);
+		java.math.BigDecimal fee = null;
+		if (d.expectedFee() == null || d.expectedFee().isBlank()) {
+			issues.add(new FieldIssue("delivery.expectedFee", "required"));
+		} else if (!d.expectedFee().strip().matches("[0-9]{1,12}(\\.[0-9]{1,2})?")) {
+			issues.add(new FieldIssue("delivery.expectedFee", "invalid"));
+		} else {
+			fee = new java.math.BigDecimal(d.expectedFee().strip());
+		}
+		return issues.size() > before ? null
+				: new SubmitReservationCommand.Delivery(new com.anadepot.core.delivery.model.DeliveryAddress(department, d.commune(), d.locality(), d.street(), d.directions()), fee);
+	}
+
+	static com.anadepot.core.delivery.model.HaitiDepartment department(String field, String value, List<FieldIssue> issues) {
+		if (value == null || value.isBlank()) {
+			issues.add(new FieldIssue(field, "required"));
+			return null;
+		}
+		try {
+			return com.anadepot.core.delivery.model.HaitiDepartment.valueOf(value.strip().toUpperCase(java.util.Locale.ROOT));
+		} catch (IllegalArgumentException e) {
+			issues.add(new FieldIssue(field, "invalid"));
+			return null;
+		}
+	}
+
+	static void text(String field, String value, int max, boolean required, List<FieldIssue> issues) {
+		if (value == null || value.isBlank()) {
+			if (required) {
+				issues.add(new FieldIssue(field, "required"));
+			}
+		} else if (value.strip().length() > max) {
+			issues.add(new FieldIssue(field, "too_long"));
+		} else if (value.chars().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\r')) {
+			issues.add(new FieldIssue(field, "invalid"));
+		}
 	}
 
 	public static Contact toContact(ProfileRequest body) {

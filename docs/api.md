@@ -150,6 +150,51 @@ No pickup window or policy is invented: unset means unset. An unset hold period 
 `PickupSettings`: `{ enabled, unavailableMessage, location, instructions, holdPeriodDays, effectiveHoldPeriodDays, version, updatedAt, updatedBy, openingHoursAreDefault }`. `holdPeriodDays` is the store's own number (null = none; send null to keep the default); `effectiveHoldPeriodDays` is read-only (ignored on PUT). `version` is `null` until the first save; the PUT must echo the version it loaded (stale: 409 `concurrent_update`).
 Invalid input: 422 `validation_failed` with `errors[{field, code}]` (`required`, `too_long`, `phone_invalid`, `email_invalid`, `country_invalid`, `schedule_one_day`, `time_invalid`, `schedule_hours`, `day_invalid`, `hold_period_invalid`). Audited; an outbox event is recorded.
 
+## Orders: delivery, pickup and payment choice (online store, 2026-12)
+
+An order (the `reservations` resource) is received by **pickup** or by **home delivery** and records how the customer chose to pay. These rules extend the sections below.
+
+### `GET /store/payment-options` (public)
+Adds `methods: [{ method, fulfillments: [PICKUP|DELIVERY], currencies }]` and `fulfillment: { pickup, delivery }`. `method`: `STRIPE_CHECKOUT | MONCASH | NATCASH | CASH_ON_DELIVERY | CASH_AT_PICKUP`. A method that is not listed is refused at order time.
+
+### `GET /store/delivery` (public)
+`{ enabled, zones: [{ name, paused, areas[{department, commune, locality}], rates[{currency, fee, minimumOrder}], minDays, maxDays, deliveryDays, notes }] }`. Inactive zones are never listed. `enabled` is false (and `zones` empty) when delivery is switched off or no zone is active.
+
+### `POST /store/checkout-quote` (public)
+`{ lines: [{productId, variantId?, quantity, currency}], delivery?: {department, commune, locality?} }` -> `{ currency, lines, subtotal, delivery | null, total | null, paymentMethods, pickupAvailable }`.
+Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLED | OUTSIDE_AREA | ZONE_PAUSED | CURRENCY_NOT_SERVED | BELOW_MINIMUM`, with `zoneName, fee, minimumOrder, minDays, maxDays` when a zone was found. `total` is null when delivery was asked for and is not available. Nothing is reserved. The most specific covering area wins (locality, then commune, then department); place names are compared ignoring case and accents.
+
+### `POST /reservations`: extra fields
+* `delivery?: { department, commune, locality?, street, directions?, expectedFee }` (absent = pickup). The fee is recalculated by the server; `expectedFee` is only compared, so a customer is never charged a fee they did not see (`delivery_fee_changed`). The zone, fee, address and estimate are snapshotted on the order and never change afterwards.
+* `paymentMethod?: STRIPE_CHECKOUT | MONCASH | NATCASH | CASH_ON_DELIVERY` (absent = cash at pickup; a delivery order must name one).
+* The one-currency rule, stock reservation, idempotency and terms rules are unchanged. The delivery fee is part of the order total in the order's currency.
+
+### `POST /reservations/{reference}/payment-method` (public)
+`{ phone, method }` -> `CustomerReservationView`. Same proof as the lookup (identical 404 `reservation_not_found`). 409 `payment_in_progress` / `invalid_status`. Lets a customer whose online payment failed choose another method on the SAME order (no second order).
+
+### `CustomerReservationView`: extra fields
+`fulfillment: { method PICKUP|DELIVERY, status, delivery | null }`, `paymentMethod`, `itemsSubtotal[]`, `canPayOnline`, `canChangePayment`. `fulfillment.status`: `NOT_STARTED, PREPARING, READY_FOR_PICKUP, READY_FOR_DISPATCH, OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, CANCELLED`. `events` add `OUT_FOR_DELIVERY` and `DELIVERY_FAILED` (without the staff reason). A delivery order has no pickup snapshot and no pickup deadline.
+
+### Payment rules
+* Card: when the customer chose card, online payment may start as soon as the order exists (this changes D4). Only the verified provider webhook records money; a browser redirect proves nothing. Choosing card does not mark an order paid.
+* MonCash / NatCash: manual receipt, checked by staff (docs/payments-manual.md). There is no provider API.
+* Cash: `CASH_ON_DELIVERY` for delivery orders, `CASH_AT_PICKUP` for pickup orders (422 `method_not_allowed` otherwise); staff record it while the order is ready or out for delivery.
+* An unpaid delivery order leaves only when the customer chose cash on delivery (`payment_required`). An order is completed (`collect`) only when paid in full, and a delivery order only after `dispatch`.
+* Automatic expiry never touches a delivery order's pickup deadline (it has none), a fully paid ready order, or a pending order with money already paid.
+
+### Staff: delivery zones, checkout settings, delivery actions
+| Call | Body / query | Permission |
+|---|---|---|
+| `GET /admin/delivery/zones`, `GET /admin/delivery/zones/{id}` | list answers `{ deliveryEnabled, zones }`; each zone adds `version, openOrders, totalOrders` | `RESERVATIONS` |
+| `POST /admin/delivery/zones`, `PUT /admin/delivery/zones/{id}` | `{ name, status ACTIVE\|PAUSED\|INACTIVE, areas[], rates[], minDays?, maxDays?, deliveryDays[], notes{}, version }` (`version` on PUT) | `SETTINGS_MANAGE` |
+| `DELETE /admin/delivery/zones/{id}?version=` | refused once an order used the zone (`zone_in_use`): deactivate instead | `SETTINGS_MANAGE` |
+| `GET/PUT /admin/settings/checkout` | `{ deliveryEnabled, cashAtPickup, cashOnDelivery, version }`; GET adds `updatedAt, card{status, currencies}` (read-only, from server configuration). Defaults: delivery off, cash at pickup on, cash on delivery off | `SETTINGS_MANAGE` |
+| `POST /admin/reservations/{id}/dispatch` | out for delivery | `RESERVATIONS` |
+| `POST /admin/reservations/{id}/delivery-failed` | `{ reason }`: back to ready, payments untouched | `RESERVATIONS` |
+
+Codes: `zone_name_invalid, zone_name_taken, zone_coverage_required, zone_area_duplicate, zone_area_taken, zone_rate_required, rate_invalid, zone_delay_invalid, zone_status_invalid, zone_in_use, area_invalid`.
+`GET /admin/reservations` adds `fulfillment, paymentMethod, zoneId`; rows add `fulfillmentMethod, fulfillmentStatus, paymentMethod, deliveryZoneName`; the detail adds `fulfillmentMethod, fulfillmentStatus, paymentMethod, delivery{...}` (`pickup` is null for a delivery order) and `allowedActions` add `DISPATCH, DELIVERY_FAILED` (`COLLECT` means "delivered" for a delivery order).
+
 ## Reservations
 
 ### `POST /reservations` (public; `Idempotency-Key` required; optional bearer token)
@@ -410,6 +455,11 @@ each endpoint (some group several under one heading); the browser client's use o
 | `GET /api/v1/admin/customers/{id}` |
 | `PUT /api/v1/admin/customers/{id}` |
 | `PUT /api/v1/admin/customers/{id}/account-status` |
+| `GET /api/v1/admin/delivery/zones` |
+| `POST /api/v1/admin/delivery/zones` |
+| `GET /api/v1/admin/delivery/zones/{id}` |
+| `PUT /api/v1/admin/delivery/zones/{id}` |
+| `DELETE /api/v1/admin/delivery/zones/{id}` |
 | `GET /api/v1/admin/inventory` |
 | `POST /api/v1/admin/inventory` |
 | `GET /api/v1/admin/inventory/{id}` |
@@ -455,6 +505,8 @@ each endpoint (some group several under one heading); the browser client's use o
 | `POST /api/v1/admin/reservations/{id}/accept` |
 | `POST /api/v1/admin/reservations/{id}/cancel` |
 | `POST /api/v1/admin/reservations/{id}/collect` |
+| `POST /api/v1/admin/reservations/{id}/delivery-failed` |
+| `POST /api/v1/admin/reservations/{id}/dispatch` |
 | `POST /api/v1/admin/reservations/{id}/notes` |
 | `POST /api/v1/admin/reservations/{id}/ready` |
 | `POST /api/v1/admin/reservations/{id}/reject` |
@@ -464,6 +516,8 @@ each endpoint (some group several under one heading); the browser client's use o
 | `GET /api/v1/admin/reservations/{reservationId}/payments` |
 | `POST /api/v1/admin/reservations/{reservationId}/payments` |
 | `GET /api/v1/admin/reservations/{reservationId}/reconciliation` |
+| `GET /api/v1/admin/settings/checkout` |
+| `PUT /api/v1/admin/settings/checkout` |
 | `GET /api/v1/admin/settings/payment-methods` |
 | `PUT /api/v1/admin/settings/payment-methods/{method}` |
 | `DELETE /api/v1/admin/settings/payment-methods/{method}` |
@@ -497,8 +551,11 @@ each endpoint (some group several under one heading); the browser client's use o
 | `POST /api/v1/reservations/{reference}/manual-payment/receipt` |
 | `POST /api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content` |
 | `POST /api/v1/reservations/{reference}/manual-payment/status` |
+| `POST /api/v1/reservations/{reference}/payment-method` |
 | `POST /api/v1/reservations/{reference}/payments/checkout-session` |
 | `POST /api/v1/reservations/{reference}/payments/status` |
+| `POST /api/v1/store/checkout-quote` |
+| `GET /api/v1/store/delivery` |
 | `GET /api/v1/store/payment-options` |
 | `GET /api/v1/store/pickup` |
 | `GET /api/v1/store/policies` |

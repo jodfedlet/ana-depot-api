@@ -12,6 +12,8 @@ public enum NotificationType {
 	RESERVATION_PREPARING("reservation-preparing"),
 	RESERVATION_READY_FOR_PICKUP("reservation-ready"),
 	RESERVATION_COLLECTED("reservation-collected"),
+	/** A delivery order left with the driver. */
+	RESERVATION_OUT_FOR_DELIVERY("reservation-out-for-delivery"),
 	RESERVATION_CANCELLED("reservation-cancelled"),
 	RESERVATION_EXPIRED("reservation-expired"),
 	/** D6: a ready reservation will expire soon if it is not collected (sent once, ahead of the pickup deadline). */
@@ -60,7 +62,7 @@ public enum NotificationType {
 	 */
 	public boolean important() {
 		return switch (this) {
-			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED, ACCOUNT_INVITATION, MANUAL_PAYMENT_REJECTED, MANUAL_PAYMENT_RESUBMISSION_REQUESTED -> true;
+			case RESERVATION_CONFIRMED, RESERVATION_REJECTED, RESERVATION_READY_FOR_PICKUP, RESERVATION_OUT_FOR_DELIVERY, RESERVATION_CANCELLED, RESERVATION_EXPIRED, RESERVATION_EXPIRING, PAYMENT_RECEIVED, ACCOUNT_INVITATION, MANUAL_PAYMENT_REJECTED, MANUAL_PAYMENT_RESUBMISSION_REQUESTED -> true;
 			default -> false;
 		};
 	}

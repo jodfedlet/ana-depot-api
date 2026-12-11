@@ -30,6 +30,12 @@ public interface ReservationService {
 	/** Requires every currency paid; deducts physical stock and releases the reservation. */
 	Reservation collect(UUID id, Actor actor, String idempotencyKey);
 
+	/** A prepared delivery order leaves with the driver. */
+	Reservation dispatch(UUID id, Actor actor, String idempotencyKey);
+
+	/** The delivery could not be made: the order is back at the store, ready to be sent again. */
+	Reservation deliveryFailed(UUID id, Actor actor, String reason, String idempotencyKey);
+
 	/** Releases the reserved stock. */
 	Reservation cancel(UUID id, Actor actor, String reason, String idempotencyKey);
 

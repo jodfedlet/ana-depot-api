@@ -36,7 +36,7 @@ public class ReportServiceImpl implements ReportService {
 			var collected = CurrencyTotals.sum(reports.collected(p.start(), p.end()).stream().map(ReportRows.Collected::total).toList());
 			var net = CurrencyTotals.sum(reports.ledger(p.start(), p.end()).stream().map(ReportRows.LedgerMovement::amount).toList());
 			return new Overview(p, ordered(reports.reservationsCreated(p.start(), p.end())), ordered(reports.openNow()), perCurrency(collected), perCurrency(net), reports.stockCounts(),
-					reports.activeProducts(), reports.newCustomers(p.start(), p.end()));
+					reports.activeProducts(), reports.newCustomers(p.start(), p.end()), reports.openWork());
 		});
 	}
 

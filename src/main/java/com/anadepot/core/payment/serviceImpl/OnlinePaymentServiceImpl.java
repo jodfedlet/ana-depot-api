@@ -49,10 +49,13 @@ public class OnlinePaymentServiceImpl implements OnlinePaymentService {
 	private final Clock clock;
 	private final com.anadepot.core.notification.service.NotificationRecorder notifications;
 	private final com.anadepot.core.shared.AuditRecorder audit;
+	private final com.anadepot.core.settings.service.CheckoutSettingsService checkoutSettings;
 
 	public OnlinePaymentServiceImpl(PaymentAttemptRepository attempts, ReservationRepository reservations, CustomerRepository customers, PaymentService payments,
 			CheckoutGateway gateway, IdempotencyService idempotency, OperationMetrics metrics, TransactionBoundary tx, Clock clock,
-			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.shared.AuditRecorder audit) {
+			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.shared.AuditRecorder audit,
+			com.anadepot.core.settings.service.CheckoutSettingsService checkoutSettings) {
+		this.checkoutSettings = checkoutSettings;
 		this.audit = audit;
 		this.notifications = notifications;
 		this.attempts = attempts;
@@ -68,12 +71,26 @@ public class OnlinePaymentServiceImpl implements OnlinePaymentService {
 
 	@Override
 	public CheckoutGateway.Availability availability() {
-		return gateway.availability();
+		return cardSwitchedOn() ? providerAvailability() : CheckoutGateway.Availability.DISABLED;
 	}
 
 	@Override
 	public Set<SupportedCurrency> availableCurrencies() {
+		return cardSwitchedOn() ? providerCurrencies() : Set.of();
+	}
+
+	@Override
+	public CheckoutGateway.Availability providerAvailability() {
+		return gateway.availability();
+	}
+
+	@Override
+	public Set<SupportedCurrency> providerCurrencies() {
 		return gateway.enabled() ? gateway.eligibleCurrencies() : Set.of();
+	}
+
+	private boolean cardSwitchedOn() {
+		return checkoutSettings.get().cardPayments();
 	}
 
 	@Override
@@ -81,7 +98,7 @@ public class OnlinePaymentServiceImpl implements OnlinePaymentService {
 		if (key == null || key.isBlank()) {
 			throw new DomainRuleViolation("idempotency_key_required", "An idempotency key is required to start an online payment");
 		}
-		if (!gateway.enabled()) {
+		if (!gateway.enabled() || !cardSwitchedOn()) {
 			throw new DomainRuleViolation("online_payment_unavailable", "Online payment is not available");
 		}
 		if (!gateway.eligibleCurrencies().contains(currency)) {

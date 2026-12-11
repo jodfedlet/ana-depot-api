@@ -31,7 +31,7 @@ public interface ReportService {
 	StockReport stock();
 
 	record Overview(ReportPeriod period, Map<ReservationStatus, Long> reservationsCreated, Map<ReservationStatus, Long> openNow, Map<SupportedCurrency, Money> collected,
-			Map<SupportedCurrency, Money> paymentsNet, ReportRows.StockCounts stock, long activeProducts, long newCustomers) {
+			Map<SupportedCurrency, Money> paymentsNet, ReportRows.StockCounts stock, long activeProducts, long newCustomers, Map<String, Long> openWork) {
 	}
 
 	record SalesBucket(LocalDate start, Map<SupportedCurrency, Money> collected, long reservations) {

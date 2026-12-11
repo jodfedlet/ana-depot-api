@@ -41,7 +41,7 @@ class AdminReportController {
 	}
 
 	record OverviewResponse(Period period, Map<String, Long> reservationsCreated, Map<String, Long> openNow, Map<String, String> collected, Map<String, String> paymentsNet, Stock stock,
-			long activeProducts, long newCustomers) {
+			long activeProducts, long newCustomers, Map<String, Long> openWork) {
 	}
 
 	record SalesBucket(LocalDate start, Map<String, String> collected, long reservations) {
@@ -80,7 +80,7 @@ class AdminReportController {
 		var period = period(from, to, timezone);
 		var o = reports.overview(period);
 		return new OverviewResponse(period(o.period()), statusMap(o.reservationsCreated()), statusMap(o.openNow()), money(o.collected()), money(o.paymentsNet()), stock(o.stock()), o.activeProducts(),
-				o.newCustomers());
+				o.newCustomers(), o.openWork());
 	}
 
 	@GetMapping("/sales")

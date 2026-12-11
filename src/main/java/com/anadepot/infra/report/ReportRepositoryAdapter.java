@@ -50,6 +50,37 @@ class ReportRepositoryAdapter implements ReportRepository {
 	}
 
 	@Override
+	public Map<String, Long> openWork() {
+		final String open = "r.status in :open";
+		final String unsettled = "exists (select 1 from ReservationTotalEntity t where t.reservation = r and t.paidAmount < t.totalAmount)";
+		final String ready = "r.status = :ready";
+		final String delivery = "r.fulfillmentMethod = :delivery";
+		final String failedBefore = "exists (select 1 from ReservationStatusHistoryEntity h where h.reservation = r and h.reasonCode = 'DELIVERY_FAILED')";
+		var counts = new java.util.LinkedHashMap<String, Long>();
+		counts.put("unpaid", countOrders(open + " and " + unsettled));
+		counts.put("paid", countOrders(open + " and not " + unsettled));
+		counts.put("readyForPickup", countOrders(ready + " and r.fulfillmentMethod = :pickup"));
+		counts.put("readyForDispatch", countOrders(ready + " and " + delivery + " and r.dispatchedAt is null"));
+		counts.put("outForDelivery", countOrders(ready + " and " + delivery + " and r.dispatchedAt is not null"));
+		counts.put("deliveryRetry", countOrders(ready + " and " + delivery + " and r.dispatchedAt is null and " + failedBefore));
+		return counts;
+	}
+
+	private long countOrders(String where) {
+		var query = em.createQuery("select count(r) from ReservationEntity r where " + where, Long.class);
+		for (var p : query.getParameters()) {
+			switch (p.getName()) {
+				case "open" -> query.setParameter("open", OPEN);
+				case "ready" -> query.setParameter("ready", ReservationStatus.READY_FOR_PICKUP);
+				case "delivery" -> query.setParameter("delivery", com.anadepot.core.reservation.model.FulfillmentMethod.DELIVERY);
+				case "pickup" -> query.setParameter("pickup", com.anadepot.core.reservation.model.FulfillmentMethod.PICKUP);
+				default -> throw new IllegalStateException(p.getName());
+			}
+		}
+		return query.getSingleResult();
+	}
+
+	@Override
 	public List<ReportRows.Collected> collected(Instant from, Instant to) {
 		var rows = new ArrayList<ReportRows.Collected>();
 		em.createQuery("select r.id, h.changedAt, t.currency, t.totalAmount from ReservationStatusHistoryEntity h join h.reservation r join r.totals t "

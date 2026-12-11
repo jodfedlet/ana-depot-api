@@ -17,6 +17,10 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +30,8 @@ import org.springframework.stereotype.Component;
  * Stripe Checkout (hosted page) behind {@link CheckoutGateway}. Stripe objects never leave this class. The secret key is used only here.
  * Eligibility is asked of Stripe for the connected account (its country's supported payment currencies) AND restricted to the configured list;
  * if Stripe cannot be asked, no currency is offered (fail closed). There is no fallback currency and no conversion.
+ * A shopper never waits for a slow Stripe: the question is asked once, on its own thread, and a request waits for it a few seconds at most.
+ * Card payment is then offered once Stripe has answered, and the other payment methods are not held up.
  */
 @Component
 class StripeCheckoutGateway implements CheckoutGateway {
@@ -33,14 +39,20 @@ class StripeCheckoutGateway implements CheckoutGateway {
 	private static final Logger log = LoggerFactory.getLogger(StripeCheckoutGateway.class);
 	private static final Duration POSITIVE_CACHE = Duration.ofMinutes(10);
 	private static final Duration NEGATIVE_CACHE = Duration.ofMinutes(1);
+	/** Counted from the moment Stripe was asked, and well under the browser's request timeout. */
+	private static final Duration LOOKUP_PATIENCE = Duration.ofSeconds(3);
 
 	private final StripeProperties config;
 	private final Clock clock;
 	private final StripeClient client;
 	private final Set<SupportedCurrency> configured;
 	private final AtomicReference<Cached> eligibility = new AtomicReference<>();
+	private Lookup lookup;   // guarded by this
 
 	private record Cached(Set<SupportedCurrency> currencies, Instant until, boolean failed) {
+	}
+
+	private record Lookup(CompletableFuture<Set<SupportedCurrency>> answer, long patienceEndsAt) {
 	}
 
 	StripeCheckoutGateway(StripeProperties properties, Clock clock) {
@@ -123,7 +135,7 @@ class StripeCheckoutGateway implements CheckoutGateway {
 		if (!offered.isEmpty()) {
 			return Availability.AVAILABLE;
 		}
-		return cached != null && cached.failed() ? Availability.TEMPORARILY_UNAVAILABLE : Availability.DISABLED;
+		return cached == null || cached.failed() ? Availability.TEMPORARILY_UNAVAILABLE : Availability.DISABLED;
 	}
 
 	@Override
@@ -131,11 +143,33 @@ class StripeCheckoutGateway implements CheckoutGateway {
 		if (client == null) {
 			return Set.of();
 		}
-		var now = clock.instant();
 		var cached = eligibility.get();
-		if (cached != null && cached.until().isAfter(now)) {
+		if (cached != null && cached.until().isAfter(clock.instant())) {
 			return cached.currencies();
 		}
+		var pending = pendingLookup();
+		try {
+			return pending.answer().get(Math.max(0, pending.patienceEndsAt() - System.nanoTime()), TimeUnit.NANOSECONDS);
+		} catch (TimeoutException e) {
+			// still waiting for Stripe: the last answer it gave stands, otherwise no card for now
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (ExecutionException e) {
+			log.warn("Stripe: currency eligibility check failed ({})", e.getCause().getClass().getSimpleName());
+		}
+		return cached == null ? Set.of() : cached.currencies();
+	}
+
+	/** The question already on its way to Stripe, or a new one. */
+	private synchronized Lookup pendingLookup() {
+		if (lookup == null || lookup.answer().isDone()) {
+			var answer = CompletableFuture.supplyAsync(this::askStripe, task -> Thread.ofVirtual().name("stripe-eligibility").start(task));
+			lookup = new Lookup(answer, System.nanoTime() + LOOKUP_PATIENCE.toNanos());
+		}
+		return lookup;
+	}
+
+	private Set<SupportedCurrency> askStripe() {
 		Set<SupportedCurrency> result;
 		try {
 			var account = client.v1().accounts().retrieveCurrent();
@@ -149,11 +183,11 @@ class StripeCheckoutGateway implements CheckoutGateway {
 					log.warn("Stripe: {} is configured but not supported for the connected account's country; online payment stays off for it", c);
 				}
 			}
-			eligibility.set(new Cached(Set.copyOf(result), now.plus(POSITIVE_CACHE), false));
+			eligibility.set(new Cached(Set.copyOf(result), clock.instant().plus(POSITIVE_CACHE), false));
 			return Set.copyOf(result);
 		} catch (StripeException | RuntimeException e) {
 			log.warn("Stripe: currency eligibility could not be checked ({}); online payment is offered in no currency", e.getClass().getSimpleName());
-			eligibility.set(new Cached(Set.of(), now.plus(NEGATIVE_CACHE), true));
+			eligibility.set(new Cached(Set.of(), clock.instant().plus(NEGATIVE_CACHE), true));   // counted from when Stripe gave up, however long that took
 			return Set.of();
 		}
 	}

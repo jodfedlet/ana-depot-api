@@ -106,7 +106,7 @@ the same key with a different payload is 409 `idempotency_key_reuse`. Retention 
 
 ### `GET /products`, `GET /products/search`
 Query parameters: `q`, `category` (slug), `currency` (`HTG|USD`), `minPrice`/`maxPrice` (aliases `min`/`max`), `wholesale` (bool), `inStock` (bool), `attr` (repeatable `attributeKey:optionCode`), `brand` (repeatable), `sort`
-(`relevance` default with `q`, `newest` default without, `name`, `price-asc`, `price-desc`), `page`, `size`. Price filters and price sorts require `currency` (422 `currency_required`): HTG and USD are never compared. Full behaviour: [search.md](search.md).
+(`relevance` default with `q`, `newest` default without, `popular` = only products ordered in the last 90 days in orders that stood, most units first, `name`, `price-asc`, `price-desc`), `page`, `size`. Price filters and price sorts require `currency` (422 `currency_required`): HTG and USD are never compared. Full behaviour: [search.md](search.md).
 Response: `{ items: [ProductResponse], page, size, totalItems, totalPages }`.
 
 ### `GET /products/{idOrSlug}` -> `ProductResponse` (404 for draft/inactive/unknown)
@@ -157,6 +157,8 @@ An order (the `reservations` resource) is received by **pickup** or by **home de
 ### `GET /store/payment-options` (public)
 Adds `methods: [{ method, fulfillments: [PICKUP|DELIVERY], currencies }]` and `fulfillment: { pickup, delivery }`. `method`: `STRIPE_CHECKOUT | MONCASH | NATCASH | CASH_ON_DELIVERY | CASH_AT_PICKUP`. A method that is not listed is refused at order time.
 
+Paying online and paying later coexist. `CASH_ON_DELIVERY` and `CASH_AT_PICKUP` never depend on an online provider: with card, MonCash and NatCash off or unreachable they are still listed and orders are accepted. A request waits at most about 3 seconds for the card provider's eligibility check, then answers without card (`onlineStatus: TEMPORARILY_UNAVAILABLE`, or the last known answer). `methods` empty means the store can take no order. Placing a cash order calls no provider, and the order is `UNPAID` until staff record the cash. Repeating a submission with the same `Idempotency-Key` returns the order already placed, even if its method has been switched off since.
+
 ### `GET /store/delivery` (public)
 `{ enabled, zones: [{ name, paused, areas[{department, commune, locality}], rates[{currency, fee, minimumOrder}], minDays, maxDays, deliveryDays, notes }] }`. Inactive zones are never listed. `enabled` is false (and `zones` empty) when delivery is switched off or no zone is active.
 
@@ -188,7 +190,7 @@ Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLE
 | `GET /admin/delivery/zones`, `GET /admin/delivery/zones/{id}` | list answers `{ deliveryEnabled, zones }`; each zone adds `version, openOrders, totalOrders` | `RESERVATIONS` |
 | `POST /admin/delivery/zones`, `PUT /admin/delivery/zones/{id}` | `{ name, status ACTIVE\|PAUSED\|INACTIVE, areas[], rates[], minDays?, maxDays?, deliveryDays[], notes{}, version }` (`version` on PUT) | `SETTINGS_MANAGE` |
 | `DELETE /admin/delivery/zones/{id}?version=` | refused once an order used the zone (`zone_in_use`): deactivate instead | `SETTINGS_MANAGE` |
-| `GET/PUT /admin/settings/checkout` | `{ deliveryEnabled, cashAtPickup, cashOnDelivery, version }`; GET adds `updatedAt, card{status, currencies}` (read-only, from server configuration). Defaults: delivery off, cash at pickup on, cash on delivery off | `SETTINGS_MANAGE` |
+| `GET/PUT /admin/settings/checkout` | `{ deliveryEnabled, cashAtPickup, cashOnDelivery, cardPayments?, version }`, each switch independent (`cardPayments` omitted on PUT = unchanged); GET adds `updatedAt, card{status, currencies}` (read-only: what the configured provider can do). Defaults: delivery off, cash at pickup on, cash on delivery off, card offered when configured. Card off stops new card orders and payments; a provider event for a payment already made is still recorded | `SETTINGS_MANAGE` |
 | `POST /admin/reservations/{id}/dispatch` | out for delivery | `RESERVATIONS` |
 | `POST /admin/reservations/{id}/delivery-failed` | `{ reason }`: back to ready, payments untouched | `RESERVATIONS` |
 
@@ -377,7 +379,7 @@ Codes: 409 `already_paid` (that currency is settled), `already_reversed`; 422 `c
 
 ### Reports `/admin/reports`
 Query: `from`, `to` (`yyyy-MM-dd`, both inclusive; default: the last 30 days), `timezone` (IANA, default `America/Port-au-Prince`); at most 366 days (422 `period_too_long`, `date_range_invalid`). All read-only; every amount is per currency (`{ "HTG": "…", "USD": "…" }`).
-* `GET /admin/reports/overview` -> `{ period, reservationsCreated{status:n}, openNow{PENDING_REVIEW,CONFIRMED,READY_FOR_PICKUP}, collected{cur}, paymentsNet{cur}, stock{ok,low,out,untracked,activeProductsWithoutStockRecord}, activeProducts, newCustomers }`.
+* `GET /admin/reports/overview` -> `{ period, reservationsCreated{status:n}, openNow{PENDING_REVIEW,CONFIRMED,READY_FOR_PICKUP}, collected{cur}, paymentsNet{cur}, stock{ok,low,out,untracked,activeProductsWithoutStockRecord}, activeProducts, newCustomers, openWork{unpaid,paid,readyForPickup,readyForDispatch,outForDelivery,deliveryRetry} }`. `openWork` counts the open orders right now by what they wait for: payment (`unpaid` / `paid`), a customer collecting (`readyForPickup`), a delivery to send (`readyForDispatch`), a delivery on its way (`outForDelivery`), or a new delivery attempt after a failed one (`deliveryRetry`, a subset of `readyForDispatch`). Every key is always present.
 * `GET /admin/reports/sales?groupBy=DAY|WEEK|MONTH` -> `{ period, groupBy, buckets[{ start, collected{cur}, reservations }], totals{cur}, reservations }`; a **sale** is a reservation that was COLLECTED, dated by its collection; empty buckets are included.
 * `GET /admin/reports/payments?groupBy=` -> `{ period, groupBy, buckets[{ start, received, reversed (positive), adjustments (signed), net }], totals, receivedByMethod{ CASH_AT_PICKUP{cur}, STRIPE_CHECKOUT{cur} } }`; the buckets come from the ledger entry dates, `receivedByMethod` is the money received in the period split by how it was paid (payment record dates; reversals are not netted), per currency.
 * `GET /admin/reports/products?currency=&limit=10` -> `{ period, rows[{ productId, name, sku, currency, quantity, revenue, reservations }] }`, ranked inside each currency by revenue then units, `limit` (1-100) rows per currency; names are the reservation snapshots.

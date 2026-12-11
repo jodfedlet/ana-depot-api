@@ -112,11 +112,13 @@ public class ReservationServiceImpl implements ReservationService {
 			throw new DomainRuleViolation("cart_empty", "A reservation needs at least one line");
 		}
 		var fulfillment = cmd.delivery() == null ? FulfillmentMethod.PICKUP : FulfillmentMethod.DELIVERY;
-		// before anything is held: an unavailable method is refused on its own, whatever the frontend showed
-		var method = paymentHook.resolveChoice(cmd.paymentMethod(), fulfillment, cmd.lines().getFirst().currency());
 		var fingerprint = fingerprintOf(cmd);
-		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "reservation.submit", fingerprint,
-				() -> tx.inTransaction(() -> doSubmit(cmd, method).id()), this::get);
+		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "reservation.submit", fingerprint, () -> {
+			// before anything is held: an unavailable method is refused on its own, whatever the frontend showed. Only for a NEW order: repeating a request that already
+			// placed one returns that order, even if the method has been switched off since
+			var method = paymentHook.resolveChoice(cmd.paymentMethod(), fulfillment, cmd.lines().getFirst().currency());
+			return tx.inTransaction(() -> doSubmit(cmd, method).id());
+		}, this::get);
 	}
 
 	/** The same inputs as before delivery existed give the same fingerprint; a delivery adds its address and the fee shown. */

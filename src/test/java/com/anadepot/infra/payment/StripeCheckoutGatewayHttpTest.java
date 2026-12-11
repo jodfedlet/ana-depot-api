@@ -91,6 +91,27 @@ class StripeCheckoutGatewayHttpTest {
 	}
 
 	@Test
+	void aStripeThatDoesNotAnswerHoldsNoShopperForLong_andCardReturnsOnceItDoes() throws Exception {
+		stripe.stubFor(get(urlPathEqualTo("/v1/account")).willReturn(okJson("{\"id\":\"acct_test\",\"object\":\"account\",\"country\":\"US\"}").withFixedDelay(6_000)));
+		stripe.stubFor(get(urlPathEqualTo("/v1/country_specs/US"))
+				.willReturn(okJson("{\"id\":\"US\",\"object\":\"country_spec\",\"supported_payment_currencies\":[\"usd\"]}")));
+		var gw = gateway(List.of("USD"));
+
+		var started = System.nanoTime();
+		assertThat(gw.eligibleCurrencies()).isEmpty();
+		assertThat(gw.availability()).isEqualTo(CheckoutGateway.Availability.TEMPORARILY_UNAVAILABLE);
+		assertThat(gw.eligibleCurrencies()).isEmpty();
+		// one wait for all of them, well within the browser's ten seconds
+		assertThat(java.time.Duration.ofNanos(System.nanoTime() - started)).isLessThan(java.time.Duration.ofSeconds(5));
+
+		for (int i = 0; i < 100 && gw.eligibleCurrencies().isEmpty(); i++) {
+			Thread.sleep(100);
+		}
+		assertThat(gw.availability()).isEqualTo(CheckoutGateway.Availability.AVAILABLE);
+		stripe.verify(1, getRequestedFor(urlPathEqualTo("/v1/account")));   // asked once, however many shoppers were waiting
+	}
+
+	@Test
 	void createsAHostedCheckoutSessionWithTheExactAmountNoConversionAndAnIdempotencyKeyPerAttempt() {
 		var attempt = UUID.randomUUID();
 		stripe.stubFor(post(urlEqualTo("/v1/checkout/sessions")).willReturn(okJson(

@@ -131,7 +131,7 @@ class StripeCheckoutGatewayHttpTest {
 		assertThat(session.expiresAt()).isEqualTo(NOW.plusSeconds(45 * 60));      // Stripe gave no expiry: the requested one is kept
 		var form = URLDecoder.decode(stripe.getAllServeEvents().getFirst().getRequest().getBodyAsString(), StandardCharsets.UTF_8);
 		assertThat(form).contains("line_items[0][price_data][currency]=htg").contains("line_items[0][price_data][unit_amount]=150000")
-				.contains("success_url=http://127.0.0.1:3100/payment/return?reference=AD-HT01").contains("Rezèvasyon AD-HT01")
+				.contains("success_url=http://127.0.0.1:3100/payment/return?reference=AD-HT01").contains("Kòmand AD-HT01")
 				.doesNotContain("locale=").doesNotContain("customer_email");
 	}
 

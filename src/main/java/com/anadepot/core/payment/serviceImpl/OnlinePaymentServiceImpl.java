@@ -9,7 +9,6 @@ import com.anadepot.core.payment.service.CheckoutGateway;
 import com.anadepot.core.payment.service.OnlinePaymentService;
 import com.anadepot.core.payment.service.PaymentService;
 import com.anadepot.core.reservation.model.Reservation;
-import com.anadepot.core.reservation.model.ReservationStatus;
 import com.anadepot.core.reservation.repository.ReservationRepository;
 import com.anadepot.core.shared.DomainRuleViolation;
 import com.anadepot.core.shared.Fingerprint;
@@ -97,7 +96,7 @@ public class OnlinePaymentServiceImpl implements OnlinePaymentService {
 	/** Under the reservation lock: validates, and returns the id of the open attempt to use (existing and still payable, or a new one). */
 	private UUID prepare(UUID reservationId, SupportedCurrency currency, UUID userId) {
 		var reservation = reservations.findByIdForUpdate(reservationId).orElseThrow(() -> new NotFoundException("Reservation", reservationId));
-		if (reservation.status() != ReservationStatus.READY_FOR_PICKUP) {
+		if (!reservation.acceptsOnlinePayment()) {
 			throw new DomainRuleViolation("invalid_status", "Online payment opens when the store marks the reservation ready for pickup (current: " + reservation.status() + ")");
 		}
 		var balance = reservation.balances().get(currency);
@@ -309,7 +308,7 @@ public class OnlinePaymentServiceImpl implements OnlinePaymentService {
 		}
 		var balance = reservation.balances().get(currency);
 		var reasons = new ArrayList<String>();
-		if (reservation.status() != ReservationStatus.READY_FOR_PICKUP) {
+		if (!reservation.acceptsOnlinePayment()) {
 			reasons.add("reservation_" + reservation.status().name().toLowerCase(Locale.ROOT));
 		}
 		if (balance == null || balance.settled()) {

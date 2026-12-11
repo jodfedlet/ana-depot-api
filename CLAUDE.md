@@ -46,6 +46,11 @@ SPRING_PROFILES_ACTIVE=local mvn spring-boot:run   # needs SPRING_DATASOURCE_PAS
 - Search is PostgreSQL full-text (`ProductSearchNative` is the ONE native-SQL class, justified in ADR 0015). Product images live in Cloudflare R2 (never Supabase Storage); storage tests use MinIO, which is NOT R2.
 - Secrets (`R2_SECRET_ACCESS_KEY`, DB password) come from the environment only and are never logged or returned; `.env` and `dev/supabase/signing_key.json` are never committed.
 
+## Online store and delivery (owner, 2026-12-10; replaces "reservation first, no delivery")
+- A *reservation* is the customer's ORDER, received by pickup or delivery (`FulfillmentMethod`), with the chosen payment method. Zones, fees and eligibility are computed by `core/delivery`; never accept a client fee. The delivery snapshot on the order never changes.
+- Delivery off, no zones, cash on delivery off until staff configure them. Cash on delivery only for delivery orders, cash at pickup only for pickup. An unpaid delivery order is dispatched only for cash on delivery.
+- Card chosen at checkout may be paid right after ordering (D4 changed); only the verified webhook records money. Contract: `docs/api.md` ("Orders: delivery, pickup and payment choice"), decisions D23.
+
 ## Admin API rules (Phase 2)
 - Staff controllers (`Admin*Controller`) only parse and shape; rules live in `core` (`*AdminService`, `*Draft`, `*Query`). Replacing endpoints require the `version` the caller read (409 `concurrent_update`); stock adjustments and every payment write require an `Idempotency-Key`.
 - Every report/summary figure is **per currency**; never add HTG and USD, not even for a "total". Audit entries never contain personal text (note bodies, names, e-mails): record field names or lengths.

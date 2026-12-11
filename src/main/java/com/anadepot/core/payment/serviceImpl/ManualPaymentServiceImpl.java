@@ -6,6 +6,7 @@ import com.anadepot.core.payment.model.ManualPayment;
 import com.anadepot.core.payment.model.ManualPaymentEvent;
 import com.anadepot.core.payment.model.ManualPaymentEventType;
 import com.anadepot.core.payment.model.ManualPaymentReceipt;
+import com.anadepot.core.payment.model.ManualPaymentStatus;
 import com.anadepot.core.payment.model.PaymentMethod;
 import com.anadepot.core.payment.model.ReceiptFile;
 import com.anadepot.core.payment.model.StaffAlertType;
@@ -16,6 +17,7 @@ import com.anadepot.core.payment.service.ManualPaymentRecorder;
 import com.anadepot.core.payment.service.ManualPaymentService;
 import com.anadepot.core.payment.service.OnlinePaymentService.ReservationAccess;
 import com.anadepot.core.payment.service.PaymentMethodSettingsService;
+import com.anadepot.core.reservation.model.FulfillmentMethod;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.repository.ReservationRepository;
 import com.anadepot.core.reservation.service.ReservationPaymentHook;
@@ -26,6 +28,7 @@ import com.anadepot.core.shared.Fingerprint;
 import com.anadepot.core.shared.IdempotencyService;
 import com.anadepot.core.shared.NotFoundException;
 import com.anadepot.core.shared.TransactionBoundary;
+import com.anadepot.core.shared.money.SupportedCurrency;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.Optional;
@@ -37,7 +40,7 @@ import java.util.UUID;
  * receipt and a decision racing for one payment are serialised and cannot deadlock. The receipt file is written to private storage first; if anything after it fails the object is
  * deleted again, so a failed submission leaves no state and no stray file.
  */
-public class ManualPaymentServiceImpl implements ManualPaymentService, ReservationPaymentHook {
+public class ManualPaymentServiceImpl implements ManualPaymentService, ReservationPaymentHook, com.anadepot.core.payment.service.ManualInstructions {
 
 	private static final Set<com.anadepot.core.reservation.model.ReservationStatus> OPEN = Set.of(com.anadepot.core.reservation.model.ReservationStatus.PENDING_REVIEW,
 			com.anadepot.core.reservation.model.ReservationStatus.CONFIRMED, com.anadepot.core.reservation.model.ReservationStatus.PREPARING,
@@ -54,9 +57,12 @@ public class ManualPaymentServiceImpl implements ManualPaymentService, Reservati
 	private final Clock clock;
 	private final ManualPaymentRecorder support;
 	private final long maxReceiptBytes;
+	private final com.anadepot.core.payment.service.CheckoutPaymentRules rules;
 
 	public ManualPaymentServiceImpl(ManualPaymentRepository repository, PaymentMethodSettingsRepository settings, PaymentMethodSettingsService methods, ReservationRepository reservations,
-			CustomerRepository customers, ReceiptStorage storage, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, ManualPaymentRecorder support, long maxReceiptBytes) {
+			CustomerRepository customers, ReceiptStorage storage, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, ManualPaymentRecorder support, long maxReceiptBytes,
+			com.anadepot.core.payment.service.CheckoutPaymentRules rules) {
+		this.rules = rules;
 		this.repository = repository;
 		this.settings = settings;
 		this.methods = methods;
@@ -73,20 +79,57 @@ public class ManualPaymentServiceImpl implements ManualPaymentService, Reservati
 	// ---- reservation hooks (run inside the reservation's transaction) --------------------------------------------------
 
 	@Override
-	public void validateChoice(PaymentMethod method) {
-		if (method != null && (!method.isManual() || !methods.availableMethods().contains(method))) {
+	public PaymentMethod resolveChoice(PaymentMethod requested, FulfillmentMethod fulfillment, SupportedCurrency currency) {
+		var method = requested != null ? requested : fulfillment == FulfillmentMethod.PICKUP ? PaymentMethod.CASH_AT_PICKUP : null;
+		if (method == null) {
+			throw new DomainRuleViolation("payment_method_required", "Choose how to pay for a delivery order");
+		}
+		if (!rules.offered(method, fulfillment, currency)) {
 			throw new DomainRuleViolation("payment_method_unavailable", "This payment method is not available");
 		}
+		return method;
 	}
 
 	@Override
 	public void onSubmitted(Reservation r, PaymentMethod method, Actor actor) {
 		support.alert(StaffAlertType.RESERVATION_NEW, r.id().toString(), r, null);
-		if (method == null) {
-			return;
+		if (method != null && method.isManual()) {
+			issue(r, method, actor);
 		}
-		validateChoice(method);   // again, now that the number is read: an administrator may have disabled the method meanwhile
-		var setting = settings.find(method).filter(s -> s.available()).orElseThrow(() -> new DomainRuleViolation("payment_method_unavailable", "This payment method is not available"));
+	}
+
+	// ---- the customer changes how they pay (inside the caller's transaction) ------------------------------------------
+
+	@Override
+	public void requireReplaceable(UUID reservationId) {
+		repository.findByReservation(reservationId).ifPresent(p -> {
+			if (p.status() == ManualPaymentStatus.RECEIPT_SUBMITTED || p.status() == ManualPaymentStatus.UNDER_REVIEW || p.status() == ManualPaymentStatus.CONFIRMED) {
+				throw new DomainRuleViolation("payment_in_progress", "The store is checking the receipt of this order");
+			}
+		});
+	}
+
+	@Override
+	public void replace(Reservation r, PaymentMethod next, Actor actor) {
+		var found = repository.findByReservation(r.id()).filter(p -> p.status() != ManualPaymentStatus.CANCELLED);
+		if (found.isPresent()) {
+			var payment = repository.findForUpdate(found.get().id()).orElseThrow();
+			var before = payment.status();
+			if (payment.onReservationClosed(clock.instant()) == ManualPayment.ClosureOutcome.CANCELLED) {   // nothing was claimed: the old request is closed
+				repository.update(payment);
+				support.record(new ManualPaymentRecorder.Change(ManualPaymentEventType.CANCELLED, before, payment, r, actor, null, null, null, null, null, null));
+			}
+		}
+		if (next.isManual()) {
+			issue(r, next, actor);
+		}
+	}
+
+	/** MonCash / NatCash instructions: the number and the amount are frozen now. */
+	private void issue(Reservation r, PaymentMethod method, Actor actor) {
+		// the setting is read again, now that the number is needed: an administrator may have disabled the method meanwhile
+		var setting = settings.find(method).filter(s -> s.available() && methods.availableMethods().contains(method))
+				.orElseThrow(() -> new DomainRuleViolation("payment_method_unavailable", "This payment method is not available"));
 		var total = r.totals().amounts().stream().findFirst().orElseThrow(() -> new DomainRuleViolation("amount_invalid", "There is nothing to pay on this reservation"));
 		var payment = repository.insert(ManualPayment.issue(r.id(), method, total, setting.phone(), clock.instant()));
 		support.record(new ManualPaymentRecorder.Change(ManualPaymentEventType.INSTRUCTIONS_ISSUED, null, payment, r, actor, null, null, total, NotificationType.MANUAL_PAYMENT_INSTRUCTIONS,

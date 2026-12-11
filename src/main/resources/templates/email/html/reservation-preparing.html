@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <!--/* reservation-preparing: reference, intro, pickup, paymentOptions, balances, track. Layout, colours and every block live in html/fragments.html. */-->
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.preparing.title}, #{email.preparing.preheader}, ~{::main})}">
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{html/fragments :: layout(#{email.preparing.title}, #{${v.text('email.preparing.preheader')}}, ~{::main})}">
 <body>
 <th:block th:fragment="main">
 <th:block th:replace="~{html/fragments :: referenceBox}"></th:block>
-<p th:replace="~{html/fragments :: paragraph(#{email.preparing.intro})}"></p>
+<p th:replace="~{html/fragments :: paragraph(#{${v.text('email.preparing.intro')}})}"></p>
 <th:block th:replace="~{html/fragments :: pickup}"></th:block>
 <th:block th:replace="~{html/fragments :: paymentOptions}"></th:block>
 <th:block th:replace="~{html/fragments :: balances}"></th:block>

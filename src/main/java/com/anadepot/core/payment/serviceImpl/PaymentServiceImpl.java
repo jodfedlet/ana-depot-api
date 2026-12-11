@@ -73,6 +73,9 @@ public class PaymentServiceImpl implements PaymentService {
 		return idempotency.run(cmd.idempotencyKey(), scope(cmd.actor()), "payment.record", fingerprint, () -> tx.inTransaction(() -> {
 			var reservation = lock(cmd.reservationId());
 			requireReady(reservation);
+			if ((cmd.method() == PaymentMethod.CASH_ON_DELIVERY) != (reservation.delivery() != null)) {
+				throw new DomainRuleViolation("method_not_allowed", "Cash on delivery is for delivery orders and cash at pickup for pickup orders");
+			}
 			var balance = reservation.balances().get(cmd.amount().currency());
 			if (balance == null) {
 				throw new DomainRuleViolation("currency_invalid", "This reservation has no " + cmd.amount().currency() + " balance");

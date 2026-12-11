@@ -90,6 +90,12 @@ stateDiagram-v2
   contact details are copied onto the reservation and linked to a `customers` row by phone.
 * Hold period: decided (D6, 3 days unless the store sets its own number; reconfirmed 2026-12-08). Roles and customer cancellation: see `docs/decisions.md`.
 
+## Orders and delivery
+The store is an online shop: what the code calls a *reservation* is the customer's **order**. It is received by pickup or home delivery (`FulfillmentMethod`) and records the chosen payment method. The order status above is unchanged; `FulfillmentStatus` is derived from it and from `dispatchedAt` (READY_FOR_PICKUP reads as "ready to send" or "out for delivery" for a delivery order, COLLECTED as "delivered").
+* A **delivery zone** (store configuration) lists covered places (department, optionally commune, optionally locality), one fee and optional minimum per currency, an optional estimate and delivery days, and a status: ACTIVE, PAUSED (covered, no new orders) or INACTIVE. One place belongs to at most one non-inactive zone.
+* The fee is computed by the server, snapshotted on the order and added to the total in the order's currency. No conversion.
+* Payment status stays derived from the ledger and is independent of fulfillment.
+
 ## Payments and the ledger (ADR 0001)
 Payment is a **financial record, distinct from reservation status**. `Payment` (immutable): reservation, amount **and currency**, method (`CASH_AT_PICKUP` only), received/recorded time,
 recorded-by user id, reference, note.

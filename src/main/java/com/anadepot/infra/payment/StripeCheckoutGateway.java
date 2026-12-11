@@ -174,7 +174,7 @@ class StripeCheckoutGateway implements CheckoutGateway {
 		var enc = java.net.URLEncoder.encode(r.reservationReference(), java.nio.charset.StandardCharsets.UTF_8);
 		var expiresAt = clock.instant().plus(Duration.ofMinutes(config.checkoutExpirationMinutes()));
 		var minor = r.amount().amount().movePointRight(r.amount().currency().fractionDigits()).longValueExact();
-		var label = ("ht".equals(locale) ? "Rezèvasyon " : "en".equals(locale) ? "Order " : "Réservation ") + r.reservationReference();
+		var label = ("ht".equals(locale) ? "Rezèvasyon " : "en".equals(locale) ? "Order " : "Commande ") + r.reservationReference();
 		var params = SessionCreateParams.builder()
 				.setMode(SessionCreateParams.Mode.PAYMENT)
 				.setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)

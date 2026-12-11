@@ -1,5 +1,8 @@
 package com.anadepot.infra.reservation;
 
+import com.anadepot.core.delivery.model.HaitiDepartment;
+import com.anadepot.core.payment.model.PaymentMethod;
+import com.anadepot.core.reservation.model.FulfillmentMethod;
 import com.anadepot.core.reservation.model.ReservationStatus;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -11,6 +14,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +42,23 @@ class ReservationEntity {
 	String pickupSnapshot;
 	Instant readyAt;
 	Instant expiresAt;
+	@Enumerated(EnumType.STRING)
+	FulfillmentMethod fulfillmentMethod = FulfillmentMethod.PICKUP;
+	@Enumerated(EnumType.STRING)
+	PaymentMethod paymentMethod;
+	// the delivery promised at ordering time (all null for a pickup order); the fee is in the order's currency
+	UUID deliveryZoneId;
+	String deliveryZoneName;
+	BigDecimal deliveryFee;
+	@Enumerated(EnumType.STRING)
+	HaitiDepartment deliveryDepartment;
+	String deliveryCommune;
+	String deliveryLocality;
+	String deliveryStreet;
+	String deliveryDirections;
+	Integer deliveryMinDays;
+	Integer deliveryMaxDays;
+	Instant dispatchedAt;
 	String termsVersion;
 	Instant termsAcceptedAt;
 	Instant createdAt;

@@ -33,7 +33,13 @@ class OnlinePaymentController {
 	private final com.anadepot.core.settings.service.StoreSettingsService settings;
 	private final com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods;
 
-	OnlinePaymentController(OnlinePaymentService online, com.anadepot.core.settings.service.StoreSettingsService settings, com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods) {
+	private final com.anadepot.core.delivery.service.DeliveryService deliveries;
+	private final com.anadepot.core.payment.service.CheckoutPaymentRules rules;
+
+	OnlinePaymentController(OnlinePaymentService online, com.anadepot.core.settings.service.StoreSettingsService settings, com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods,
+			com.anadepot.core.delivery.service.DeliveryService deliveries, com.anadepot.core.payment.service.CheckoutPaymentRules rules) {
+		this.deliveries = deliveries;
+		this.rules = rules;
 		this.online = online;
 		this.settings = settings;
 		this.manualMethods = manualMethods;
@@ -42,9 +48,17 @@ class OnlinePaymentController {
 	/**
 	 * What payment options exist RIGHT NOW, decided by the backend (never by frontend configuration). {@code online}: the hosted card option, present only when AVAILABLE (kept for older
 	 * clients). {@code onlineStatus}: AVAILABLE | DISABLED (switched off, or the account cannot charge any configured currency) | TEMPORARILY_UNAVAILABLE (switched on, provider not reachable).
-	 * {@code atPickup.available}: reservations are open, so paying at pickup works. {@code summary}: BOTH | PICKUP_ONLY | NONE (NONE = reservations are closed, so nothing can be paid).
+	 * {@code atPickup.available}: pickup orders are open. {@code summary}: BOTH | PICKUP_ONLY | NONE (NONE = no order can be placed, so nothing can be paid); kept for older clients, which should
+	 * read {@code methods}: every method a customer can CHOOSE at checkout right now, with the ways of receiving the order and the currencies it applies to. {@code fulfillment}: which ways of
+	 * receiving an order are open.
 	 */
-	record Options(OnlineOption online, String onlineStatus, AtPickup atPickup, String summary, List<String> manualMethods) {
+	record Options(OnlineOption online, String onlineStatus, AtPickup atPickup, String summary, List<String> manualMethods, List<Method> methods, Fulfillment fulfillment) {
+	}
+
+	record Method(String method, List<String> fulfillments, List<String> currencies) {
+	}
+
+	record Fulfillment(boolean pickup, boolean delivery) {
 	}
 
 	record AtPickup(boolean available) {
@@ -86,10 +100,34 @@ class OnlinePaymentController {
 		var availability = online.availability();
 		var currencies = availability == com.anadepot.core.payment.service.CheckoutGateway.Availability.AVAILABLE ? online.availableCurrencies().stream().map(Enum::name).sorted().toList() : List.<String>of();
 		var pickup = settings.getPickup().availability() == com.anadepot.core.settings.model.PickupSettings.Availability.AVAILABLE;
-		var summary = !pickup ? "NONE" : currencies.isEmpty() ? "PICKUP_ONLY" : "BOTH";
+		var delivery = deliveries.open();
+		var summary = !pickup && !delivery ? "NONE" : currencies.isEmpty() ? "PICKUP_ONLY" : "BOTH";
 		// MonCash / NatCash the customer may CHOOSE at checkout right now (enabled, valid number, receipts can be stored). Names only: the recipient number is never published here.
-		var manual = pickup ? manualMethods.availableMethods().stream().map(Enum::name).sorted().toList() : List.<String>of();
-		return new Options(currencies.isEmpty() ? null : new OnlineOption("STRIPE", currencies), availability.name(), new AtPickup(pickup), summary, manual);
+		var manual = pickup || delivery ? manualMethods.availableMethods().stream().map(Enum::name).sorted().toList() : List.<String>of();
+		return new Options(currencies.isEmpty() ? null : new OnlineOption("STRIPE", currencies), availability.name(), new AtPickup(pickup), summary, manual, methods(pickup, delivery),
+				new Fulfillment(pickup, delivery));
+	}
+
+	private List<Method> methods(boolean pickup, boolean delivery) {
+		var open = new java.util.ArrayList<com.anadepot.core.reservation.model.FulfillmentMethod>();
+		if (pickup) {
+			open.add(com.anadepot.core.reservation.model.FulfillmentMethod.PICKUP);
+		}
+		if (delivery) {
+			open.add(com.anadepot.core.reservation.model.FulfillmentMethod.DELIVERY);
+		}
+		var byMethod = new java.util.EnumMap<com.anadepot.core.payment.model.PaymentMethod, java.util.Set<String>[]>(com.anadepot.core.payment.model.PaymentMethod.class);
+		for (var fulfillment : open) {
+			for (var currency : SupportedCurrency.values()) {
+				for (var method : rules.offered(fulfillment, currency)) {
+					@SuppressWarnings("unchecked")
+					var sets = byMethod.computeIfAbsent(method, m -> new java.util.Set[] { new java.util.TreeSet<String>(), new java.util.TreeSet<String>() });
+					sets[0].add(fulfillment.name());
+					sets[1].add(currency.name());
+				}
+			}
+		}
+		return byMethod.entrySet().stream().map(e -> new Method(e.getKey().name(), List.copyOf(e.getValue()[0]), List.copyOf(e.getValue()[1]))).toList();
 	}
 
 	@PostMapping("/api/v1/reservations/{reference}/payments/checkout-session")

@@ -51,6 +51,8 @@ class AdminAccessMatrixIntegrationTest extends ApiTestSupport {
 			rule("GET /api/v1/admin/reports(/.*)?", MANAGER_UP),
 			rule("GET /api/v1/admin/notifications(/.*)?", ALL),
 			rule("POST /api/v1/admin/notifications/[^/]+/retry", MANAGER_UP),
+			rule("GET /api/v1/admin/delivery(/.*)?", ALL),            // zones and fees are needed to handle orders
+			rule("[A-Z]+ /api/v1/admin/delivery(/.*)?", LEADERSHIP),
 			rule("[A-Z]+ /api/v1/admin/settings(/.*)?", LEADERSHIP),
 			rule("[A-Z]+ /api/v1/admin/staff(/.*)?", LEADERSHIP));
 

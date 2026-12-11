@@ -107,12 +107,44 @@ class CoreConfig {
 	}
 
 	@Bean
+	com.anadepot.core.settings.service.CheckoutSettingsService checkoutSettingsService(com.anadepot.core.settings.repository.CheckoutSettingsRepository settings, AuditRecorder audit,
+			TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.settings.serviceImpl.CheckoutSettingsServiceImpl(settings, audit, tx, clock);
+	}
+
+	@Bean
+	com.anadepot.core.delivery.service.DeliveryService deliveryService(com.anadepot.core.delivery.repository.DeliveryZoneRepository zones,
+			com.anadepot.core.settings.service.CheckoutSettingsService settings, AuditRecorder audit, TransactionBoundary tx, Clock clock) {
+		return new com.anadepot.core.delivery.serviceImpl.DeliveryServiceImpl(zones, settings, audit, tx, clock);
+	}
+
+	@Bean
+	com.anadepot.core.payment.service.CheckoutPaymentRules checkoutPaymentRules(com.anadepot.core.settings.service.CheckoutSettingsService settings,
+			com.anadepot.core.payment.service.PaymentMethodSettingsService methods, com.anadepot.core.payment.service.CheckoutGateway gateway) {
+		return new com.anadepot.core.payment.serviceImpl.CheckoutPaymentRulesImpl(settings, methods, gateway);
+	}
+
+	@Bean
+	com.anadepot.core.payment.service.PaymentChoiceService paymentChoiceService(ReservationRepository reservations, CustomerRepository customers,
+			com.anadepot.core.payment.repository.PaymentAttemptRepository attempts, com.anadepot.core.payment.service.CheckoutPaymentRules rules,
+			com.anadepot.core.payment.service.ManualInstructions manual, AuditRecorder audit, TransactionBoundary tx) {
+		return new com.anadepot.core.payment.serviceImpl.PaymentChoiceServiceImpl(reservations, customers, attempts, rules, manual, audit, tx);
+	}
+
+	@Bean
+	com.anadepot.core.reservation.service.CheckoutQuoteService checkoutQuoteService(CatalogService catalog, com.anadepot.core.delivery.service.DeliveryService deliveries,
+			com.anadepot.core.payment.service.CheckoutPaymentRules rules, TransactionBoundary tx) {
+		return new com.anadepot.core.reservation.serviceImpl.CheckoutQuoteServiceImpl(catalog, deliveries, rules, tx);
+	}
+
+	@Bean
 	ReservationService reservationService(ReservationRepository reservations, InventoryRepository inventory, CatalogService catalog, CustomerRepository customers,
 			AuditRecorder audit, DomainEventRecorder events, OperationMetrics metrics, IdempotencyService idempotency, TransactionBoundary tx, Clock clock, com.anadepot.core.reservation.repository.PickupSnapshotProvider pickup,
 			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.reservation.service.HoldPolicy holdPolicy,
-			com.anadepot.infra.reservation.ReservationPolicyProperties reservationPolicy, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook) {
+			com.anadepot.infra.reservation.ReservationPolicyProperties reservationPolicy, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook,
+			com.anadepot.core.delivery.service.DeliveryService deliveries) {
 		var limits = new com.anadepot.core.reservation.service.ReservationLimits(reservationPolicy.guestMaxUnits(), reservationPolicy.guestMaxPending(), reservationPolicy.pendingReviewTtl());
-		return new ReservationServiceImpl(reservations, inventory, catalog, customers, audit, events, metrics, idempotency, tx, clock, pickup, notifications, holdPolicy, limits, paymentHook);
+		return new ReservationServiceImpl(reservations, inventory, catalog, customers, audit, events, metrics, idempotency, tx, clock, pickup, notifications, holdPolicy, limits, paymentHook, deliveries);
 	}
 
 	@Bean
@@ -152,8 +184,9 @@ class CoreConfig {
 	com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl manualPaymentService(com.anadepot.core.payment.repository.ManualPaymentRepository repository,
 			com.anadepot.core.payment.repository.PaymentMethodSettingsRepository settings, com.anadepot.core.payment.service.PaymentMethodSettingsService methods, ReservationRepository reservations,
 			CustomerRepository customers, com.anadepot.core.payment.repository.ReceiptStorage storage, IdempotencyService idempotency, TransactionBoundary tx, Clock clock,
-			com.anadepot.core.payment.service.ManualPaymentRecorder support, com.anadepot.infra.payment.ManualPaymentProperties manual) {
-		return new com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl(repository, settings, methods, reservations, customers, storage, idempotency, tx, clock, support, manual.maxReceiptBytes());
+			com.anadepot.core.payment.service.ManualPaymentRecorder support, com.anadepot.infra.payment.ManualPaymentProperties manual,
+			com.anadepot.core.payment.service.CheckoutPaymentRules rules) {
+		return new com.anadepot.core.payment.serviceImpl.ManualPaymentServiceImpl(repository, settings, methods, reservations, customers, storage, idempotency, tx, clock, support, manual.maxReceiptBytes(), rules);
 	}
 
 	@Bean

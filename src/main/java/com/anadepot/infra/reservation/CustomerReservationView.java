@@ -1,6 +1,7 @@
 package com.anadepot.infra.reservation;
 
 import com.anadepot.core.reservation.model.NoteVisibility;
+import com.anadepot.core.reservation.model.PaymentStatus;
 import com.anadepot.core.reservation.model.Reservation;
 import com.anadepot.core.reservation.model.ReservationLine;
 import com.anadepot.core.reservation.model.ReservationStatus;
@@ -21,7 +22,23 @@ import java.util.UUID;
  */
 public record CustomerReservationView(UUID id, String reference, String status, String paymentStatus, String locale, Instant createdAt, Instant readyAt,
 		Instant expiresAt, Contact contact, List<Line> lines, List<Amount> totals, List<Balance> balances, Map<String, Object> pickup,
-		boolean canCancel, List<Event> events, List<PaymentLine> payments, ManualPaymentSummary manualPayment) {
+		boolean canCancel, List<Event> events, List<PaymentLine> payments, ManualPaymentSummary manualPayment,
+		Fulfillment fulfillment, String paymentMethod, List<Amount> itemsSubtotal, boolean canPayOnline, boolean canChangePayment) {
+
+	/** How and where the customer receives the order. {@code delivery} is null for a pickup order, and the view's {@code pickup} is null for a delivery order. */
+	public record Fulfillment(String method, String status, Delivery delivery) {
+	}
+
+	/** The delivery promised when the order was placed. {@code dispatchedAt}: set while the order is out for delivery and after it was delivered. */
+	public record Delivery(String zoneName, String currency, String fee, String department, String commune, String locality, String street, String directions, Integer minDays,
+			Integer maxDays, Instant dispatchedAt) {
+
+		/** Personal data: never printed. */
+		@Override
+		public String toString() {
+			return "Delivery[redacted]";
+		}
+	}
 
 	public record Contact(String firstName, String lastName, String dialCode, String phone, String email) {
 
@@ -53,7 +70,10 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 			String unitPrice, String pricingKind, Integer tierMinQuantity, String lineTotal) {
 	}
 
-	/** {@code type}: SUBMITTED, ACCEPTED, PREPARING, REJECTED, READY_FOR_PICKUP, COLLECTED, CANCELLED, EXPIRED, NOTE. */
+	/**
+	 * {@code type}: SUBMITTED, ACCEPTED, PREPARING, REJECTED, READY_FOR_PICKUP, OUT_FOR_DELIVERY, DELIVERY_FAILED, COLLECTED, CANCELLED, EXPIRED, NOTE. For a delivery order
+	 * READY_FOR_PICKUP means "packed" and COLLECTED means "delivered".
+	 */
 	public record Event(String type, Instant at, String note, String rejectReason, String cancelledBy) {
 	}
 
@@ -70,11 +90,24 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 		var contact = new Contact(r.contact().firstName(), r.contact().lastName(), r.contact().dialCode(), r.contact().phone(), r.contact().email());
 		// D7 (owner-approved): the BACKEND says whether the customer may still cancel online (pending review or confirmed); the screen never guesses
 		return new CustomerReservationView(r.id(), r.reference(), r.status().name(), r.paymentStatus().name(), r.locale(), r.createdAt(), r.readyAt(), r.expiresAt(),
-				contact, lines, totals, balances, Json.readMap(r.pickupSnapshotJson()), r.customerMayCancel(), events(r), List.copyOf(payments), null);
+				contact, lines, totals, balances, r.delivery() == null ? Json.readMap(r.pickupSnapshotJson()) : null, r.customerMayCancel(), events(r), List.copyOf(payments), null,
+				fulfillment(r), r.paymentMethod() == null ? null : r.paymentMethod().name(),
+				r.itemsSubtotal().amounts().stream().map(CustomerReservationView::amount).toList(),
+				r.acceptsOnlinePayment() && r.paymentStatus() != PaymentStatus.PAID, r.mayChangePaymentMethod());
 	}
 
 	public CustomerReservationView withManualPayment(ManualPaymentSummary summary) {
-		return new CustomerReservationView(id, reference, status, paymentStatus, locale, createdAt, readyAt, expiresAt, contact, lines, totals, balances, pickup, canCancel, events, payments, summary);
+		// a receipt waiting for the store (or confirmed) fixes the method: the customer cannot switch away from money already sent
+		var receiptPending = summary != null && java.util.Set.of("RECEIPT_SUBMITTED", "UNDER_REVIEW", "CONFIRMED").contains(summary.status());
+		return new CustomerReservationView(id, reference, status, paymentStatus, locale, createdAt, readyAt, expiresAt, contact, lines, totals, balances, pickup, canCancel, events, payments, summary,
+				fulfillment, paymentMethod, itemsSubtotal, canPayOnline, canChangePayment && !receiptPending);
+	}
+
+	private static Fulfillment fulfillment(Reservation r) {
+		var d = r.delivery();
+		var delivery = d == null ? null : new Delivery(d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department().name(), d.address().commune(),
+				d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt());
+		return new Fulfillment(r.fulfillmentMethod().name(), r.fulfillmentStatus().name(), delivery);
 	}
 
 	private static Amount amount(Money m) {
@@ -90,7 +123,7 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 	private static List<Event> events(Reservation r) {
 		var events = new ArrayList<Event>();
 		for (var h : r.history()) {
-			var type = switch (h.to()) {
+			var type = h.from() == h.to() ? h.reasonCode() : switch (h.to()) {
 				case PENDING_REVIEW -> "SUBMITTED";
 				case CONFIRMED -> "ACCEPTED";
 				case PREPARING -> "PREPARING";

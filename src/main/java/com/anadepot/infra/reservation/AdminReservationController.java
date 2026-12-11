@@ -1,5 +1,7 @@
 package com.anadepot.infra.reservation;
 
+import com.anadepot.core.payment.model.PaymentMethod;
+import com.anadepot.core.reservation.model.FulfillmentMethod;
 import com.anadepot.core.reservation.model.NoteVisibility;
 import com.anadepot.core.reservation.model.PaymentStatus;
 import com.anadepot.core.reservation.model.RejectReason;
@@ -52,10 +54,12 @@ class AdminReservationController {
 	PageResponse<AdminReservationDtos.Summary> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String status,
 			@RequestParam(required = false) String paymentStatus, @RequestParam(required = false) String currency, @RequestParam(required = false) String q,
 			@RequestParam(required = false) UUID productId, @RequestParam(required = false) UUID customerId, @RequestParam(required = false) String from,
-			@RequestParam(required = false) String to, @RequestParam(required = false) String sort) {
+			@RequestParam(required = false) String to, @RequestParam(required = false) String sort, @RequestParam(required = false) String fulfillment,
+			@RequestParam(required = false) String paymentMethod, @RequestParam(required = false) UUID zoneId) {
 		var query = new ReservationQuery(QueryParams.enumOf(ReservationStatus.class, status, "status"), QueryParams.enumOf(PaymentStatus.class, paymentStatus, "paymentStatus"),
 				QueryParams.enumOf(SupportedCurrency.class, currency, "currency"), q, productId, customerId, instant(from, "from"), instant(to, "to"),
-				QueryParams.enumOf(ReservationQuery.Sort.class, sort, "sort"));
+				QueryParams.enumOf(ReservationQuery.Sort.class, sort, "sort"), QueryParams.enumOf(FulfillmentMethod.class, fulfillment, "fulfillment"),
+				QueryParams.enumOf(PaymentMethod.class, paymentMethod, "paymentMethod"), zoneId);
 		return PageResponse.of(admin.list(query, new PageRequest(page, size)), AdminReservationDtos::summary);
 	}
 
@@ -93,6 +97,21 @@ class AdminReservationController {
 	@PostMapping("/{id}/collect")
 	AdminReservationDtos.Detail collect(@PathVariable UUID id, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication authentication) {
 		return detail(reservations.collect(id, Actors.staff(authentication), key));
+	}
+
+	@PostMapping("/{id}/dispatch")
+	AdminReservationDtos.Detail dispatch(@PathVariable UUID id, @RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication authentication) {
+		return detail(reservations.dispatch(id, Actors.staff(authentication), key));
+	}
+
+	@PostMapping("/{id}/delivery-failed")
+	AdminReservationDtos.Detail deliveryFailed(@PathVariable UUID id, @RequestBody AdminReservationDtos.DeliveryFailedRequest body,
+			@RequestHeader(value = "Idempotency-Key", required = false) String key, Authentication authentication) {
+		if (body == null || body.reason() == null || body.reason().isBlank()) {
+			throw new FieldValidationException(List.of(new FieldIssue("reason", "required")));
+		}
+		requireShort("reason", body.reason(), 1000);
+		return detail(reservations.deliveryFailed(id, Actors.staff(authentication), body.reason(), key));
 	}
 
 	@PostMapping("/{id}/cancel")

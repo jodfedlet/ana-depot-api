@@ -58,7 +58,8 @@ class EmailRenderer {
 		var ctx = new Context(locale);
 		ctx.setVariable("v", view);
 		var key = key(type);
-		var subject = messages.getMessage("email." + key + ".subject", new Object[] { view.reference() == null ? view.brandName() : view.reference() }, locale);
+		var subjectKey = "email." + key + ".subject";
+		var subject = messages.getMessage(type == NotificationType.RESERVATION_COLLECTED ? view.text(subjectKey) : subjectKey, new Object[] { view.reference() == null ? view.brandName() : view.reference() }, locale);
 		var html = "<!DOCTYPE html>\n" + engine.process("html/" + type.template(), ctx);
 		var text = engine.process("text/" + type.template(), ctx);
 		return new Rendered(subject, html, text.strip() + "\n");
@@ -73,6 +74,7 @@ class EmailRenderer {
 			case RESERVATION_PREPARING -> "preparing";
 			case RESERVATION_READY_FOR_PICKUP -> "ready";
 			case RESERVATION_COLLECTED -> "collected";
+			case RESERVATION_OUT_FOR_DELIVERY -> "outForDelivery";
 			case RESERVATION_CANCELLED -> "cancelled";
 			case RESERVATION_EXPIRED -> "expired";
 			case RESERVATION_EXPIRING -> "expiring";

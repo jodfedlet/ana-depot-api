@@ -66,24 +66,24 @@ public final class StoreDefaults {
 		var instructions = base.instructions();
 		var filledInstructions = new PickupInstructions(
 				orDefault(instructions.general(), text(
-						"Apportez votre référence de réservation. Le paiement se fait au moment du retrait, sauf indication contraire du magasin.",
-						"Pot referans rezèvasyon ou. Peman an fèt lè w vin pran pwodwi yo, sof si magazen an di yon lòt bagay.")),
+						"Apportez votre référence de commande. Si la commande n'est pas déjà payée, le paiement se fait au moment du retrait.",
+						"Pote nimewo referans kòmand ou. Si ou poko peye, w ap peye lè w vin pran pwodwi yo.")),
 				orDefault(instructions.contact(), text(
-						"Pour une question sur votre réservation, contactez le magasin avec votre référence.",
-						"Si w gen yon kesyon sou rezèvasyon ou, kontakte magazen an ak referans ou.")),
+						"Pour une question sur votre commande, contactez le magasin avec votre référence.",
+						"Si w gen yon kesyon sou kòmand ou, kontakte magazen an ak referans ou.")),
 				orDefault(instructions.accepted(), text(
-						"Votre réservation est acceptée. Le magasin prépare les produits et vous écrit lorsqu'ils sont prêts.",
-						"Nou aksepte rezèvasyon ou. Magazen an ap prepare pwodwi yo epi l ap ekri w lè yo pare.")),
+						"Votre commande est confirmée. Le magasin prépare les produits et vous écrit lorsqu'ils sont prêts.",
+						"Nou konfime kòmand ou. Magazen an ap prepare pwodwi yo epi l ap ekri w lè yo pare.")),
 				orDefault(instructions.ready(), text(
-						"Vos produits sont prêts. Vous pouvez venir les retirer pendant les heures d'ouverture. La réservation est conservée " + daysFr + " après ce message.",
-						"Pwodwi yo pare. Ou ka vin pran yo pandan lè magazen an ouvri. Rezèvasyon an kenbe pandan " + daysHt + " apre mesaj sa a.")),
+						"Vos produits sont prêts. Vous pouvez venir les retirer pendant les heures d'ouverture. La commande est conservée " + daysFr + " après ce message.",
+						"Pwodwi yo pare. Ou ka vin pran yo pandan lè magazen an ouvri. Kòmand lan kenbe pandan " + daysHt + " apre mesaj sa a.")),
 				orDefault(instructions.policy(), text(
-						"Une réservation prête est conservée " + daysFr + ". Passé ce délai, elle peut expirer et les produits revenir en vente.",
-						"Yon rezèvasyon ki pare kenbe pandan " + daysHt + ". Apre sa, li ka ekspire epi pwodwi yo tounen disponib.")));
+						"Une commande prête est conservée " + daysFr + ". Passé ce délai, elle peut expirer et les produits revenir en vente.",
+						"Yon kòmand ki pare kenbe pandan " + daysHt + ". Apre sa, li ka ekspire epi pwodwi yo tounen disponib.")));
 		boolean enabled = base.version() == null ? true : base.enabled();
 		var unavailable = orDefault(base.unavailableMessage(), text(
-				"Le retrait est temporairement indisponible. Les nouvelles réservations sont suspendues.",
-				"Retrè a pa disponib pou kounye a. Nouvo rezèvasyon yo sispann."));
+				"Le retrait en magasin est temporairement indisponible.",
+				"Retrè nan magazen an pa disponib pou kounye a."));
 		return new PickupSettings(enabled, unavailable, filledLocation, filledInstructions, base.holdPeriodDays(), base.version(), base.updatedAt(), base.updatedBy());
 	}
 

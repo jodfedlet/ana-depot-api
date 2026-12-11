@@ -11,7 +11,7 @@ import java.util.UUID;
  * {@code createdFrom} is inclusive, {@code createdTo} exclusive.
  */
 public record ReservationQuery(ReservationStatus status, PaymentStatus paymentStatus, SupportedCurrency currency, String text, UUID productId, UUID customerId,
-		Instant createdFrom, Instant createdTo, Sort sort) {
+		Instant createdFrom, Instant createdTo, Sort sort, FulfillmentMethod fulfillment, com.anadepot.core.payment.model.PaymentMethod paymentMethod, UUID deliveryZoneId) {
 
 	public enum Sort {
 		NEWEST, OLDEST

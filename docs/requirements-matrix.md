@@ -54,7 +54,7 @@ Column "Where": FE = `ana-depot-web/src/...`, BE = `ana-depot-api/src/main/java/
 | RES-4 | Pickup snapshot per reservation; global change never rewrites it | High | PASS | `pickup_snapshot`; V6 | `PickupSettingsApiIntegrationTest`, e2e:admin | Per-reservation override: **D8** |
 | RES-5 | Expiry only when configured (no automatic expiry) | High | PASS (local) | `HoldPolicy`/`StoreHoldPolicy`, `ReservationExpiryScheduler`, `ReservationServiceImpl.expireOverdue/remindExpiring`, V19 n/a | `ReservationExpiryIntegrationTest` (6) | D6 (approved): deadline = ready time + the store's hold days (else 3), fixed when it becomes ready; reminder 24 h before; system expiry releases stock, tells the customer; money stays on the ledger (refund-due flag for card money) |
 | RES-6 | Collection requires every currency paid; stock handed over once | Critical | PASS | `Reservation.collect` | `ReservationTest`, `ReservationFlowIntegrationTest` | — |
-| PCK-1 | Configurable pickup address, hours, instructions; no delivery | High | PASS | `PickupSettings`; V6 | `PickupSettingsApiIntegrationTest` (8), e2e:admin | Delivery: NOT REQUIRED (not approved) |
+| PCK-1 | Configurable pickup address, hours, instructions | High | PASS | `PickupSettings`; V6 | `PickupSettingsApiIntegrationTest` (8), e2e:admin | Home delivery added 2026-12 (decisions D23; `OrderDeliveryApiIntegrationTest`) |
 
 ## 4. Payments and finance
 | ID | Requirement | Imp. | Status | Where | Evidence | Gap / action |

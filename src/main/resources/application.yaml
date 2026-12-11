@@ -130,6 +130,7 @@ ana:
       "[admin.write]": { max-requests: 240, window: PT1M }
       "[admin.reindex]": { max-requests: 3, window: PT10M }
       "[webhook.receive]": { max-requests: 300, window: PT1M }
+      "[checkout.quote]": { max-requests: 60, window: PT1M }        # re-priced as the customer fills the address in
       "[payment.checkout]": { max-requests: 10, window: PT10M }
       "[payment.status]": { max-requests: 60, window: PT1M }
       "[staff.accept]": { max-requests: 5, window: PT10M }

@@ -83,7 +83,10 @@ class AdminPaymentController {
 	private final PaymentAdminService admin;
 	private final ReservationAdminService reservations;
 
-	AdminPaymentController(PaymentService payments, PaymentAdminService admin, ReservationAdminService reservations) {
+	private final com.anadepot.core.reservation.service.ReservationService orders;
+
+	AdminPaymentController(PaymentService payments, PaymentAdminService admin, ReservationAdminService reservations, com.anadepot.core.reservation.service.ReservationService orders) {
+		this.orders = orders;
 		this.payments = payments;
 		this.admin = admin;
 		this.reservations = reservations;
@@ -145,7 +148,7 @@ class AdminPaymentController {
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		var payment = payments.record(new RecordPaymentCommand(reservationId, amount, method == null ? PaymentMethod.CASH_AT_PICKUP : method, receivedAt, Actors.staff(authentication),
+		var payment = payments.record(new RecordPaymentCommand(reservationId, amount, method != null ? method : cashFor(reservationId), receivedAt, Actors.staff(authentication),
 				body.reference(), body.note(), key));
 		return ResponseEntity.status(HttpStatus.CREATED).body(outcome(admin.get(payment.id())));
 	}
@@ -238,5 +241,10 @@ class AdminPaymentController {
 		} catch (DateTimeParseException e) {
 			throw new FieldValidationException(List.of(new FieldIssue(field, "invalid")));
 		}
+	}
+
+	/** Cash taken without naming the kind: on delivery for a delivery order, at the counter for a pickup order. */
+	private PaymentMethod cashFor(UUID reservationId) {
+		return orders.get(reservationId).delivery() == null ? PaymentMethod.CASH_AT_PICKUP : PaymentMethod.CASH_ON_DELIVERY;
 	}
 }

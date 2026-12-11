@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Home delivery on or off and the cash payments the store accepts. Card payment is configured by the server's environment and only REPORTED here. */
+/** Home delivery on or off, the cash payments the store accepts and the card switch. The card PROVIDER is configured by the server's environment; its state is only reported here. */
 @RestController
 @RequestMapping("/api/v1/admin/settings/checkout")
 class AdminCheckoutSettingsController {
@@ -29,14 +29,15 @@ class AdminCheckoutSettingsController {
 		this.online = online;
 	}
 
-	record Request(Boolean deliveryEnabled, Boolean cashAtPickup, Boolean cashOnDelivery, Long version) {
+	/** {@code cardPayments} may be left out: it then stays as it is. */
+	record Request(Boolean deliveryEnabled, Boolean cashAtPickup, Boolean cashOnDelivery, Boolean cardPayments, Long version) {
 	}
 
 	/** {@code status}: AVAILABLE | DISABLED | TEMPORARILY_UNAVAILABLE. */
 	record Card(String status, List<String> currencies) {
 	}
 
-	record View(boolean deliveryEnabled, boolean cashAtPickup, boolean cashOnDelivery, Long version, Instant updatedAt, Card card) {
+	record View(boolean deliveryEnabled, boolean cashAtPickup, boolean cashOnDelivery, boolean cardPayments, Long version, Instant updatedAt, Card card) {
 	}
 
 	@GetMapping
@@ -59,12 +60,13 @@ class AdminCheckoutSettingsController {
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		return view(settings.save(new CheckoutSettings(body.deliveryEnabled(), body.cashAtPickup(), body.cashOnDelivery(), null, null, null), body.version(), Actors.staff(authentication)));
+		var card = body.cardPayments() != null ? body.cardPayments().booleanValue() : settings.get().cardPayments();
+		return view(settings.save(new CheckoutSettings(body.deliveryEnabled(), body.cashAtPickup(), body.cashOnDelivery(), card, null, null, null), body.version(), Actors.staff(authentication)));
 	}
 
 	private View view(CheckoutSettings s) {
-		var availability = online.availability();
-		var currencies = availability == CheckoutGateway.Availability.AVAILABLE ? online.availableCurrencies().stream().map(Enum::name).sorted().toList() : List.<String>of();
-		return new View(s.deliveryEnabled(), s.cashAtPickup(), s.cashOnDelivery(), s.version(), s.updatedAt(), new Card(availability.name(), currencies));
+		var availability = online.providerAvailability();
+		var currencies = availability == CheckoutGateway.Availability.AVAILABLE ? online.providerCurrencies().stream().map(Enum::name).sorted().toList() : List.<String>of();
+		return new View(s.deliveryEnabled(), s.cashAtPickup(), s.cashOnDelivery(), s.cardPayments(), s.version(), s.updatedAt(), new Card(availability.name(), currencies));
 	}
 }

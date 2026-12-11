@@ -15,8 +15,8 @@ class CheckoutSettingsRepositoryAdapter implements CheckoutSettingsRepository {
 
 	private static final String KEY = "checkout";
 
-	/** Stored JSON: the switches only; version and authorship are real columns. */
-	record Stored(boolean deliveryEnabled, boolean cashAtPickup, boolean cashOnDelivery) {
+	/** Stored JSON: the switches only; version and authorship are real columns. {@code cardPayments} is absent from rows saved before the switch existed: card was offered then. */
+	record Stored(boolean deliveryEnabled, boolean cashAtPickup, boolean cashOnDelivery, Boolean cardPayments) {
 	}
 
 	private final StoreSettingJpaRepository jpa;
@@ -42,7 +42,7 @@ class CheckoutSettingsRepositoryAdapter implements CheckoutSettingsRepository {
 		} else if (!Objects.equals(entity.version, expectedVersion)) {
 			throw conflict();
 		}
-		entity.value = Json.write(new Stored(settings.deliveryEnabled(), settings.cashAtPickup(), settings.cashOnDelivery()));
+		entity.value = Json.write(new Stored(settings.deliveryEnabled(), settings.cashAtPickup(), settings.cashOnDelivery(), settings.cardPayments()));
 		entity.updatedBy = settings.updatedBy();
 		entity.updatedAt = settings.updatedAt();
 		return toDomain(jpa.saveAndFlush(entity));
@@ -54,6 +54,6 @@ class CheckoutSettingsRepositoryAdapter implements CheckoutSettingsRepository {
 
 	private static CheckoutSettings toDomain(StoreSettingEntity e) {
 		var s = Json.read(e.value, Stored.class);
-		return new CheckoutSettings(s.deliveryEnabled(), s.cashAtPickup(), s.cashOnDelivery(), e.version, e.updatedAt, e.updatedBy);
+		return new CheckoutSettings(s.deliveryEnabled(), s.cashAtPickup(), s.cashOnDelivery(), !Boolean.FALSE.equals(s.cardPayments()), e.version, e.updatedAt, e.updatedBy);
 	}
 }

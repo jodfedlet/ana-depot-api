@@ -27,7 +27,7 @@ public class CheckoutPaymentRulesImpl implements CheckoutPaymentRules {
 		return switch (method) {
 			case CASH_AT_PICKUP -> fulfillment == FulfillmentMethod.PICKUP && settings.get().cashAtPickup();
 			case CASH_ON_DELIVERY -> fulfillment == FulfillmentMethod.DELIVERY && settings.get().cashOnDelivery();
-			case STRIPE_CHECKOUT -> gateway.enabled() && gateway.availability() == CheckoutGateway.Availability.AVAILABLE && gateway.eligibleCurrencies().contains(currency);
+			case STRIPE_CHECKOUT -> settings.get().cardPayments() && gateway.enabled() && gateway.availability() == CheckoutGateway.Availability.AVAILABLE && gateway.eligibleCurrencies().contains(currency);
 			case MONCASH, NATCASH -> manualMethods.availableMethods().contains(method);
 		};
 	}

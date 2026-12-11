@@ -55,6 +55,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		gateway.enabled = true;
 		gateway.providerDown = false;
 		gateway.eligible = Set.of(SupportedCurrency.USD, SupportedCurrency.HTG);
+		gateway.calls.set(0);
 		ensurePickupAvailable();
 		mattress = stockedMattress(200);
 		owner = newStaffToken();
@@ -66,10 +67,15 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 	@AfterEach
 	void restore() {
 		settings(false, true, false);
+		ensurePickupAvailable();
 	}
 
 	private void settings(boolean delivery, boolean cashAtPickup, boolean cashOnDelivery) {
-		checkout.save(new CheckoutSettings(delivery, cashAtPickup, cashOnDelivery, null, null, null), checkout.get().version(), staff);
+		settings(delivery, cashAtPickup, cashOnDelivery, true);
+	}
+
+	private void settings(boolean delivery, boolean cashAtPickup, boolean cashOnDelivery, boolean card) {
+		checkout.save(new CheckoutSettings(delivery, cashAtPickup, cashOnDelivery, card, null, null, null), checkout.get().version(), staff);
 	}
 
 	// ---- helpers ------------------------------------------------------------------------------------------------
@@ -354,5 +360,183 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		assertThat(changed.get("paymentMethod").asString()).isEqualTo("CASH_AT_PICKUP");
 		assertThat(changed.get("reference").asString()).isEqualTo(order.reference());
 		assertThat(reserved()).isEqualTo(before + 1);   // one order, one stock hold
+	}
+
+	// ---- both ways of paying exist side by side -------------------------------------------------------------------
+
+	/** In a request, cash at pickup is {@code PAY_LATER} (or no method at all); the order then reads {@code CASH_AT_PICKUP}. */
+	private Map<String, Object> pickupOrder(String method, String currency) {
+		var request = request(freshPhone(), line(mattress, 1, currency));
+		if (method != null) {
+			request.put("paymentMethod", method);
+		}
+		return request;
+	}
+
+	/** An order the customer pays on receipt: placed, trackable, held once, UNPAID, and the card provider was never involved. */
+	private Order placedToPayLater(Map<String, Object> request, String expectedMethod) throws Exception {
+		int before = reserved();
+		var order = place(request);
+		var view = lookup(order);
+		assertThat(view.get("status").asString()).isEqualTo("PENDING_REVIEW");
+		assertThat(view.get("paymentMethod").asString()).isEqualTo(expectedMethod);
+		assertThat(view.get("paymentStatus").asString()).isEqualTo("UNPAID");
+		assertThat(reserved()).isEqualTo(before + 1);
+		assertThat(gateway.calls.get()).isZero();
+		assertThat(body(get("/api/v1/admin/payment-attempts?reservationId=" + order.id(), owner).andReturn()).get("items").size()).isZero();
+		return order;
+	}
+
+	private void refused(Map<String, Object> request, String code) throws Exception {
+		int before = reserved();
+		var result = post("/api/v1/reservations", request, null, key()).andReturn();
+		assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString()).isBetween(400, 499);
+		assertThat(body(result).get("code").asString()).isEqualTo(code);
+		assertThat(reserved()).isEqualTo(before);
+	}
+
+	private List<String> offeredMethods() throws Exception {
+		var methods = new ArrayList<String>();
+		body(get("/api/v1/store/payment-options", null).andExpect(status().isOk()).andReturn()).get("methods").forEach(m -> methods.add(m.get("method").asString()));
+		return methods;
+	}
+
+	@Test
+	void cashAtPickup_isAnOrderToPayOnCollection_notAPaymentThatFailed() throws Exception {
+		assertThat(offeredMethods()).contains("STRIPE_CHECKOUT", "CASH_AT_PICKUP");   // both ways are offered together
+		var order = placedToPayLater(pickupOrder("PAY_LATER", "HTG"), "CASH_AT_PICKUP");
+		placedToPayLater(pickupOrder(null, "HTG"), "CASH_AT_PICKUP");   // a pickup order with no method named is cash at pickup, as before
+		act(order, "accept", null, 200);
+		act(order, "ready", null, 200);
+		act(order, "collect", null, 409);   // goods are not handed over unpaid
+		post("/api/v1/admin/reservations/" + order.id() + "/payments", Map.of("amount", "25000.00", "currency", "HTG"), owner, key()).andExpect(status().isCreated());
+		act(order, "collect", null, 200);
+		assertThat(lookup(order).get("paymentStatus").asString()).isEqualTo("PAID");
+		assertThat(gateway.calls.get()).isZero();
+	}
+
+	@Test
+	void withNoOnlineProviderAtAll_ordersArePlacedForCashAtPickupAndCashOnDelivery() throws Exception {
+		createZone("500");
+		gateway.enabled = false;   // MonCash and NatCash are off too: this context has no receipt storage
+		var options = body(get("/api/v1/store/payment-options", null).andExpect(status().isOk()).andReturn());
+		assertThat(options.get("onlineStatus").asString()).isEqualTo("DISABLED");
+		assertThat(options.get("manualMethods").size()).isZero();
+		assertThat(options.get("summary").asString()).isNotEqualTo("NONE");
+		assertThat(offeredMethods()).containsExactlyInAnyOrder("CASH_AT_PICKUP", "CASH_ON_DELIVERY");
+		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).containsExactly("CASH_AT_PICKUP");
+		assertThat(texts(quote(commune, "HTG").get("paymentMethods"))).containsExactly("CASH_ON_DELIVERY");
+		placedToPayLater(pickupOrder("PAY_LATER", "HTG"), "CASH_AT_PICKUP");
+		placedToPayLater(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "CASH_ON_DELIVERY");
+		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");
+	}
+
+	@Test
+	void whileTheCardProviderCannotBeReached_cashOrdersGoThrough() throws Exception {
+		createZone("500");
+		gateway.providerDown = true;
+		assertThat(offeredMethods()).containsExactlyInAnyOrder("CASH_AT_PICKUP", "CASH_ON_DELIVERY");
+		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).containsExactly("CASH_AT_PICKUP");
+		placedToPayLater(pickupOrder("PAY_LATER", "HTG"), "CASH_AT_PICKUP");
+		placedToPayLater(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "CASH_ON_DELIVERY");
+		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");
+	}
+
+	@Test
+	void staffSwitchEachPaymentMethodOnItsOwn_cardIncluded() throws Exception {
+		var current = body(get("/api/v1/admin/settings/checkout", owner).andExpect(status().isOk()).andReturn());
+		assertThat(current.get("cardPayments").asBoolean()).isTrue();
+		var off = body(put("/api/v1/admin/settings/checkout", Map.of("deliveryEnabled", true, "cashAtPickup", true, "cashOnDelivery", false, "cardPayments", false,
+				"version", current.get("version").asLong()), owner).andExpect(status().isOk()).andReturn());
+		assertThat(off.get("cardPayments").asBoolean()).isFalse();
+		assertThat(off.get("card").get("status").asString()).isEqualTo("AVAILABLE");   // the provider's own state is still reported
+		assertThat(offeredMethods()).containsExactly("CASH_AT_PICKUP");
+		assertThat(body(get("/api/v1/store/payment-options", null).andReturn()).get("online").isNull()).isTrue();
+		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");
+
+		// a client that does not know the switch leaves it as it is
+		var kept = body(put("/api/v1/admin/settings/checkout", Map.of("deliveryEnabled", true, "cashAtPickup", false, "cashOnDelivery", true,
+				"version", off.get("version").asLong()), owner).andExpect(status().isOk()).andReturn());
+		assertThat(kept.get("cardPayments").asBoolean()).isFalse();
+		assertThat(offeredMethods()).containsExactly("CASH_ON_DELIVERY");
+		settings(true, false, false, true);
+		assertThat(offeredMethods()).containsExactly("STRIPE_CHECKOUT");   // online only is possible too
+	}
+
+	@Test
+	void switchingCardOffStopsNewCardPaymentsButStillRecordsMoneyAlreadyOnItsWay() throws Exception {
+		var order = place(pickupOrder("STRIPE_CHECKOUT", "USD"));
+		var attempt = startCheckout(order, "USD", 201);
+		settings(true, true, true, false);
+		post("/api/v1/reservations/" + order.reference() + "/payments/checkout-session", Map.of("currency", "USD", "phone", order.phone()), null, key())
+				.andExpect(jsonPath("$.code").value("online_payment_unavailable"));
+		webhook("checkout.session.completed", attempt, 18000, "paid");
+		assertThat(lookup(order).get("paymentStatus").asString()).isEqualTo("PAID");
+	}
+
+	@Test
+	void methodsAndWaysOfReceivingThatDoNotGoTogetherAreRefused() throws Exception {
+		createZone("500");
+		refused(pickupOrder("CASH_ON_DELIVERY", "HTG"), "payment_method_unavailable");
+		refused(deliveryOrder(freshPhone(), "PAY_LATER", "500.00", "HTG"), "payment_method_required");   // "pay at the store" is not a way to pay for a delivery
+		refused(pickupOrder("MONCASH", "HTG"), "payment_method_unavailable");
+		gateway.eligible = Set.of(SupportedCurrency.USD);
+		refused(pickupOrder("STRIPE_CHECKOUT", "HTG"), "payment_method_unavailable");
+		assertThat(gateway.calls.get()).isZero();
+	}
+
+	@Test
+	void withEveryPaymentMethodOff_noOrderIsTakenAndNothingIsHeld() throws Exception {
+		createZone("500");
+		settings(true, false, false, false);
+		assertThat(offeredMethods()).isEmpty();
+		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).isEmpty();
+		assertThat(texts(quote(commune, "HTG").get("paymentMethods"))).isEmpty();
+		refused(pickupOrder(null, "HTG"), "payment_method_unavailable");
+		refused(pickupOrder("PAY_LATER", "HTG"), "payment_method_unavailable");
+		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");
+		refused(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "payment_method_unavailable");
+	}
+
+	@Test
+	void deliveryOffLeavesPickupWorking() throws Exception {
+		createZone("500");
+		settings(false, true, true);
+		var options = body(get("/api/v1/store/payment-options", null).andReturn());
+		assertThat(options.get("fulfillment").get("pickup").asBoolean()).isTrue();
+		assertThat(options.get("fulfillment").get("delivery").asBoolean()).isFalse();
+		placedToPayLater(pickupOrder("PAY_LATER", "HTG"), "CASH_AT_PICKUP");
+		refused(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "delivery_unavailable");
+	}
+
+	@Test
+	void pickupOffLeavesDeliveryWorking() throws Exception {
+		createZone("500");
+		var current = storeSettings.getPickup();
+		storeSettings.savePickup(com.anadepot.testsupport.TestData.testPickup(false), current.version(), staff);
+		var options = body(get("/api/v1/store/payment-options", null).andReturn());
+		assertThat(options.get("fulfillment").get("pickup").asBoolean()).isFalse();
+		assertThat(options.get("fulfillment").get("delivery").asBoolean()).isTrue();
+		assertThat(offeredMethods()).contains("CASH_ON_DELIVERY", "STRIPE_CHECKOUT").doesNotContain("CASH_AT_PICKUP");
+		placedToPayLater(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "CASH_ON_DELIVERY");
+		int before = reserved();
+		post("/api/v1/reservations", pickupOrder("PAY_LATER", "HTG"), null, key()).andExpect(status().is4xxClientError());
+		assertThat(reserved()).isEqualTo(before);
+	}
+
+	@Test
+	void repeatingASubmissionReturnsTheSameOrder_evenAfterTheMethodWasSwitchedOff() throws Exception {
+		for (var method : List.of("PAY_LATER", "STRIPE_CHECKOUT")) {
+			settings(true, true, true);
+			var request = pickupOrder(method, "USD");
+			var retryKey = key();
+			int before = reserved();
+			var first = body(post("/api/v1/reservations", request, null, retryKey).andExpect(status().is2xxSuccessful()).andReturn());
+			settings(true, false, false, false);
+			var again = body(post("/api/v1/reservations", request, null, retryKey).andExpect(status().is2xxSuccessful()).andReturn());
+			assertThat(again.get("reference").asString()).isEqualTo(first.get("reference").asString());
+			assertThat(reserved()).isEqualTo(before + 1);
+		}
+		assertThat(gateway.calls.get()).isZero();   // placing a card order does not open a payment either
 	}
 }

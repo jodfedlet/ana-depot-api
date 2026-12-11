@@ -48,7 +48,8 @@ The BACKEND's statement of what can be paid right now; the storefront derives ev
 ```
 * `onlineStatus`: **AVAILABLE** = switched on AND the connected account can charge at least one configured currency; **DISABLED** = switched off, or on but the account supports none of the configured currencies (never offered because "the code exists"); **TEMPORARILY_UNAVAILABLE** = switched on but the provider could not be asked (eligibility is re-checked after a minute; no currency is offered meanwhile).
 * `atPickup.available`: pickup is enabled and configured, i.e. reservations are open, so paying at pickup works. `summary`: **BOTH** = card + pickup; **PICKUP_ONLY** = card off/unreachable; **NONE** = reservations are closed, so nothing can be paid.
-* `currencies` only lists currencies that passed the eligibility check. Eligibility is cached briefly server-side (10 minutes when known, 1 minute after a failure).
+* `currencies` only lists currencies that passed the eligibility check. Eligibility is cached briefly server-side (10 minutes when known, 1 minute after a failure). The provider is asked once at a time on its own thread; a request waits about 3 seconds at most, so a slow or silent Stripe never holds up checkout, cash orders included.
+* Staff can also switch card off (`cardPayments` in `/admin/settings/checkout`): `onlineStatus` is then **DISABLED**, no session is created (`422 online_payment_unavailable`) and webhooks are still processed.
 
 ### `POST /api/v1/reservations/{reference}/payments/checkout-session`
 Header `Idempotency-Key` **required**. Body `{ "currency": "USD", "phone": "…" }` (`phone` required for guests, ignored for the signed-in owner, who sends the bearer token). Authorization = the existing lookup rule: reference + phone, or the owning signed-in customer. Unknown reference, wrong phone and foreign reservation are the same `404 reservation_not_found`.

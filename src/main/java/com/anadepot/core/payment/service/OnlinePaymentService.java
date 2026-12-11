@@ -14,11 +14,17 @@ import java.util.UUID;
  */
 public interface OnlinePaymentService {
 
-	/** Currencies a customer may pay online right now (empty when the integration is off or no currency passed the provider check). */
+	/** Currencies a customer may pay online right now (empty when the store switched card off, the integration is off or no currency passed the provider check). */
 	Set<SupportedCurrency> availableCurrencies();
 
-	/** Online payment as customers may rely on it now: AVAILABLE only with at least one currency the provider account can really charge. */
+	/** Online payment as customers may rely on it now: AVAILABLE only when the store offers card and the provider account can really charge at least one currency. */
 	CheckoutGateway.Availability availability();
+
+	/** What the provider could do, whatever the store's own card switch says: for the staff settings screen. */
+	CheckoutGateway.Availability providerAvailability();
+
+	/** The currencies behind {@link #providerAvailability()}. */
+	Set<SupportedCurrency> providerCurrencies();
 
 	/**
 	 * Opens (or returns the open) hosted checkout for the FULL due amount of one currency. {@code access} proves the caller owns the reservation.

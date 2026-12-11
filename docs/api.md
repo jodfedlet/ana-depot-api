@@ -157,6 +157,8 @@ An order (the `reservations` resource) is received by **pickup** or by **home de
 ### `GET /store/payment-options` (public)
 Adds `methods: [{ method, fulfillments: [PICKUP|DELIVERY], currencies }]` and `fulfillment: { pickup, delivery }`. `method`: `STRIPE_CHECKOUT | MONCASH | NATCASH | CASH_ON_DELIVERY | CASH_AT_PICKUP`. A method that is not listed is refused at order time.
 
+Paying online and paying later coexist. `CASH_ON_DELIVERY` and `CASH_AT_PICKUP` never depend on an online provider: with card, MonCash and NatCash off or unreachable they are still listed and orders are accepted. A request waits at most about 3 seconds for the card provider's eligibility check, then answers without card (`onlineStatus: TEMPORARILY_UNAVAILABLE`, or the last known answer). `methods` empty means the store can take no order. Placing a cash order calls no provider, and the order is `UNPAID` until staff record the cash. Repeating a submission with the same `Idempotency-Key` returns the order already placed, even if its method has been switched off since.
+
 ### `GET /store/delivery` (public)
 `{ enabled, zones: [{ name, paused, areas[{department, commune, locality}], rates[{currency, fee, minimumOrder}], minDays, maxDays, deliveryDays, notes }] }`. Inactive zones are never listed. `enabled` is false (and `zones` empty) when delivery is switched off or no zone is active.
 
@@ -188,7 +190,7 @@ Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLE
 | `GET /admin/delivery/zones`, `GET /admin/delivery/zones/{id}` | list answers `{ deliveryEnabled, zones }`; each zone adds `version, openOrders, totalOrders` | `RESERVATIONS` |
 | `POST /admin/delivery/zones`, `PUT /admin/delivery/zones/{id}` | `{ name, status ACTIVE\|PAUSED\|INACTIVE, areas[], rates[], minDays?, maxDays?, deliveryDays[], notes{}, version }` (`version` on PUT) | `SETTINGS_MANAGE` |
 | `DELETE /admin/delivery/zones/{id}?version=` | refused once an order used the zone (`zone_in_use`): deactivate instead | `SETTINGS_MANAGE` |
-| `GET/PUT /admin/settings/checkout` | `{ deliveryEnabled, cashAtPickup, cashOnDelivery, version }`; GET adds `updatedAt, card{status, currencies}` (read-only, from server configuration). Defaults: delivery off, cash at pickup on, cash on delivery off | `SETTINGS_MANAGE` |
+| `GET/PUT /admin/settings/checkout` | `{ deliveryEnabled, cashAtPickup, cashOnDelivery, cardPayments?, version }`, each switch independent (`cardPayments` omitted on PUT = unchanged); GET adds `updatedAt, card{status, currencies}` (read-only: what the configured provider can do). Defaults: delivery off, cash at pickup on, cash on delivery off, card offered when configured. Card off stops new card orders and payments; a provider event for a payment already made is still recorded | `SETTINGS_MANAGE` |
 | `POST /admin/reservations/{id}/dispatch` | out for delivery | `RESERVATIONS` |
 | `POST /admin/reservations/{id}/delivery-failed` | `{ reason }`: back to ready, payments untouched | `RESERVATIONS` |
 

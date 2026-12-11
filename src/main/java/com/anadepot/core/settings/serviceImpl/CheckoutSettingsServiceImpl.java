@@ -40,6 +40,7 @@ public class CheckoutSettingsServiceImpl implements CheckoutSettingsService {
 	}
 
 	private static Map<String, Object> summary(CheckoutSettings s) {
-		return Map.of("deliveryEnabled", s.deliveryEnabled(), "cashAtPickup", s.cashAtPickup(), "cashOnDelivery", s.cashOnDelivery());
+		return Map.of("deliveryEnabled", s.deliveryEnabled(), "cashAtPickup", s.cashAtPickup(), "cashOnDelivery", s.cashOnDelivery(),
+				"cardPayments", s.cardPayments());
 	}
 }

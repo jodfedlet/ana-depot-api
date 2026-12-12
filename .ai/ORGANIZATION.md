@@ -2,22 +2,28 @@
 
 Two-repository product: jodfedlet/ana-depot-web and jodfedlet/ana-depot-api.
 
-## Roles
-- Owner: Product Owner and final approver.
-- Primary Claude Code session: Engineering Manager / orchestrator.
-- Specialist subagents: Product Owner, Tech Lead, Frontend Engineer (web repo), Backend Engineer (API repo), QA, Security, DevOps, Code Reviewer.
-- GitHub: durable delivery record (issues, branches, PRs, CI).
-- ChatGPT Ana Dépôt Project: product strategy, requirements discussion, and owner-facing coordination. Approved repository docs remain the technical source of truth.
+## Team model
+- Owner: Product Owner and final business decision-maker / release approver.
+- Engineering Manager: primary Claude Code session; coordinates delivery and delegates work.
+- Product Owner agent: turns business goals into precise stories, rules, and acceptance criteria.
+- Tech Lead agent: architecture, technical decomposition, API contracts, and cross-repository impact.
+- Full-Stack Engineer agent: one implementation owner for end-to-end changes across BOTH repositories. There are no permanent frontend/backend engineer roles.
+- QA Engineer: independent test strategy, regression analysis, and verification.
+- Security Engineer: threat modeling, authn/authz review, data protection, and security validation.
+- DevOps Engineer: Render hosting, CI/CD, environments, observability, release readiness, and rollback.
+- Code Reviewer: independent review gate, invoked after implementation; not a second implementation owner.
+
+Keep the squad lean. The Full-Stack Engineer is the default implementation agent. The Tech Lead may recommend temporary parallel specialist analysis for unusually large or isolated tasks, but do not create permanent frontend/backend silos or duplicate ownership.
 
 ## Delivery lifecycle
-1. Clarify outcome and acceptance criteria.
-2. Inspect current code, tests, API contract, and decisions.
-3. Produce a bounded plan for non-trivial work.
-4. Implement on feature branches; avoid concurrent edits to the same files.
-5. Add focused tests without weakening protected regression assertions.
-6. Run repository quality gates.
-7. Obtain independent QA, security, and code review as appropriate.
-8. Open a PR with scope, behavior, tests, risks, and deployment notes.
+1. Product Owner clarifies user outcome, business rules, and acceptance criteria.
+2. Tech Lead inspects both codebases/contracts and creates a bounded implementation plan.
+3. Engineering Manager assigns one Full-Stack Engineer as accountable implementation owner.
+4. Full-Stack Engineer inspects both repositories for cross-boundary changes, implements compatible API/UI behavior, and adds focused tests.
+5. QA validates acceptance criteria and regressions independently.
+6. Security reviews sensitive changes; DevOps reviews infrastructure/release impact when relevant.
+7. Code Reviewer performs an independent diff review.
+8. Engineering Manager reports evidence, unresolved risks, and CI status; open/update PRs.
 9. Owner approves merge and production release.
 
 ## Platform baseline

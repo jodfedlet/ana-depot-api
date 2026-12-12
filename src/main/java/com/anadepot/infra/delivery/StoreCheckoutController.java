@@ -1,9 +1,10 @@
 package com.anadepot.infra.delivery;
 
+import com.anadepot.core.delivery.model.AddressInput;
 import com.anadepot.core.delivery.model.DeliveryAddress;
 import com.anadepot.core.delivery.model.DeliveryQuote;
 import com.anadepot.core.delivery.model.DeliveryZone;
-import com.anadepot.core.delivery.model.HaitiDepartment;
+import com.anadepot.core.delivery.model.HaitiDivisions;
 import com.anadepot.core.delivery.model.ZoneStatus;
 import com.anadepot.core.delivery.service.DeliveryService;
 import com.anadepot.core.reservation.service.CheckoutQuoteService;
@@ -35,14 +36,17 @@ class StoreCheckoutController {
 	private final DeliveryService deliveries;
 	private final CheckoutQuoteService quotes;
 	private final StoreSettingsService settings;
+	private final HaitiDivisions divisions;
 
-	StoreCheckoutController(DeliveryService deliveries, CheckoutQuoteService quotes, StoreSettingsService settings) {
+	StoreCheckoutController(DeliveryService deliveries, CheckoutQuoteService quotes, StoreSettingsService settings, HaitiDivisions divisions) {
+		this.divisions = divisions;
 		this.deliveries = deliveries;
 		this.quotes = quotes;
 		this.settings = settings;
 	}
 
-	record Area(String department, String commune, String locality) {
+	/** {@code communeId}: the commune's dataset identifier (null for an area typed before the dataset). */
+	record Area(String department, String communeId, String commune, String locality) {
 	}
 
 	record Rate(String currency, String fee, String minimumOrder) {
@@ -66,7 +70,16 @@ class StoreCheckoutController {
 	record LineRequest(UUID productId, UUID variantId, Integer quantity, String currency) {
 	}
 
-	record Destination(String department, String commune, String locality) {
+	/**
+	 * Where to price delivery: {@code country} (ISO 3166-1 alpha-2); in Haiti {@code departmentId}, {@code communeId}, optional {@code sectionId} and {@code locality}; elsewhere
+	 * {@code city} (and optional {@code region}, {@code district}, {@code postalCode}). {@code department} (enum name) + {@code commune} (name) is the former Haitian form, still read.
+	 */
+	record Destination(String country, String departmentId, String communeId, String sectionId, String department, String commune, String locality, String region, String city,
+			String district, String postalCode) {
+
+		AddressInput input() {
+			return new AddressInput(country, departmentId, communeId, sectionId, department, commune, locality, null, null, null, region, city, district, postalCode, null, null);
+		}
 	}
 
 	/** {@code delivery} absent = pickup. */
@@ -108,20 +121,7 @@ class StoreCheckoutController {
 		}
 		DeliveryAddress destination = null;
 		if (body != null && body.delivery() != null) {
-			var d = body.delivery();
-			HaitiDepartment department = null;
-			try {
-				department = HaitiDepartment.valueOf(d.department() == null ? "" : d.department().strip().toUpperCase(java.util.Locale.ROOT));
-			} catch (IllegalArgumentException e) {
-				issues.add(new FieldIssue("delivery.department", "invalid"));
-			}
-			if (d.commune() == null || d.commune().isBlank()) {
-				issues.add(new FieldIssue("delivery.commune", "required"));
-			} else if (d.commune().length() > 80 || d.locality() != null && d.locality().length() > 80) {
-				issues.add(new FieldIssue("delivery.commune", "too_long"));
-			} else if (department != null) {
-				destination = new DeliveryAddress(department, d.commune(), d.locality(), null, null);
-			}
+			destination = body.delivery().input().resolve(divisions, "delivery", AddressInput.Purpose.QUOTE, issues);
 		}
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
@@ -145,7 +145,7 @@ class StoreCheckoutController {
 	}
 
 	private static Zone zone(DeliveryZone z) {
-		return new Zone(z.name(), z.status() == ZoneStatus.PAUSED, z.areas().stream().map(a -> new Area(a.department().name(), a.commune(), a.locality())).toList(),
+		return new Zone(z.name(), z.status() == ZoneStatus.PAUSED, z.areas().stream().map(a -> new Area(a.department().name(), a.communeId(), a.commune(), a.locality())).toList(),
 				z.rates().stream().map(r -> new Rate(r.fee().currency().name(), text(r.fee()), text(r.minimumOrder()))).toList(), z.minDays(), z.maxDays(),
 				z.deliveryDays().stream().sorted().toList(), z.notes() == null ? Map.of() : z.notes().values());
 	}

@@ -42,9 +42,12 @@ class ReservationController {
 	private final CustomerViews views;
 	private final com.anadepot.core.settings.service.OrderTermsService orderTerms;
 	private final com.anadepot.core.payment.service.PaymentChoiceService paymentChoice;
+	private final com.anadepot.core.delivery.model.HaitiDivisions divisions;
 
 	ReservationController(ReservationService reservations, RateLimiter limiter, com.anadepot.infra.config.AnaProperties properties, CustomerViews views,
-			com.anadepot.core.settings.service.OrderTermsService orderTerms, com.anadepot.core.payment.service.PaymentChoiceService paymentChoice) {
+			com.anadepot.core.settings.service.OrderTermsService orderTerms, com.anadepot.core.payment.service.PaymentChoiceService paymentChoice,
+			com.anadepot.core.delivery.model.HaitiDivisions divisions) {
+		this.divisions = divisions;
 		this.paymentChoice = paymentChoice;
 		this.orderTerms = orderTerms;
 		this.views = views;
@@ -62,7 +65,7 @@ class ReservationController {
 		}
 		Actors.refuseSuspended(authentication);
 		var terms = orderTerms.current();   // the PUBLISHED terms: the server, not the browser, decides whether acceptance is required
-		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey, terms.published()).withTermsVersion(terms.version())
+		var command = ReservationRequests.toCommand(body, Actors.customerOrGuest(authentication), idempotencyKey, terms.published(), divisions).withTermsVersion(terms.version())
 				.withTermsAcknowledged(terms.published() || Boolean.TRUE.equals(body.acknowledgedTerms()));
 		return ResponseEntity.status(HttpStatus.CREATED).body(views.detail(reservations.submit(command)));
 	}

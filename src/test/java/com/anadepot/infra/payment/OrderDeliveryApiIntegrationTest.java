@@ -48,7 +48,8 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 
 	Product mattress;
 	String owner;
-	String commune;
+	/** A neighbourhood of Delmas no other test uses: zones cover (Ouest, Delmas, locality), so tests never share a zone. Communes come from the dataset; localities are free text. */
+	String locality;
 
 	@BeforeEach
 	void setUp() {
@@ -59,7 +60,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		ensurePickupAvailable();
 		mattress = stockedMattress(200);
 		owner = newStaffToken();
-		commune = "Commune " + UUID.randomUUID().toString().substring(0, 8);
+		locality = "Quartier " + UUID.randomUUID().toString().substring(0, 8);
 		settings(true, true, true);
 	}
 
@@ -80,7 +81,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 
 	// ---- helpers ------------------------------------------------------------------------------------------------
 
-	private static Map<String, Object> zoneBody(String name, String status, String commune, String htgFee, String minimum) {
+	private static Map<String, Object> zoneBody(String name, String status, String locality, String htgFee, String minimum) {
 		var rate = new LinkedHashMap<String, Object>();
 		rate.put("currency", "HTG");
 		rate.put("fee", htgFee);
@@ -88,7 +89,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		var body = new LinkedHashMap<String, Object>();
 		body.put("name", name);
 		body.put("status", status);
-		body.put("areas", List.of(Map.of("department", "OUEST", "commune", commune)));
+		body.put("areas", List.of(Map.of("department", "OUEST", "commune", "Delmas", "locality", locality)));
 		body.put("rates", List.of(rate));
 		body.put("minDays", 1);
 		body.put("maxDays", 3);
@@ -96,14 +97,14 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 	}
 
 	private JsonNode createZone(String fee) throws Exception {
-		return body(post("/api/v1/admin/delivery/zones", zoneBody("Zone " + commune, "ACTIVE", commune, fee, null), owner, null).andExpect(status().isCreated()).andReturn());
+		return body(post("/api/v1/admin/delivery/zones", zoneBody("Zone " + locality, "ACTIVE", locality, fee, null), owner, null).andExpect(status().isCreated()).andReturn());
 	}
 
-	private JsonNode quote(String inCommune, String currency) throws Exception {
+	private JsonNode quote(String inLocality, String currency) throws Exception {
 		var body = new LinkedHashMap<String, Object>();
 		body.put("lines", List.of(line(mattress, 1, currency)));
-		if (inCommune != null) {
-			body.put("delivery", Map.of("department", "OUEST", "commune", inCommune));
+		if (inLocality != null) {
+			body.put("delivery", Map.of("department", "OUEST", "commune", "Delmas", "locality", inLocality));
 		}
 		return body(post("/api/v1/store/checkout-quote", body, null, null).andExpect(status().isOk()).andReturn());
 	}
@@ -112,7 +113,8 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		var request = request(phone, line(mattress, 1, currency));
 		var delivery = new LinkedHashMap<String, Object>();
 		delivery.put("department", "OUEST");
-		delivery.put("commune", commune);
+		delivery.put("commune", "Delmas");
+		delivery.put("locality", locality);
 		delivery.put("street", "12 rue de test");
 		delivery.put("expectedFee", fee);
 		request.put("delivery", delivery);
@@ -179,35 +181,35 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 
 	@Test
 	void aZoneTheStoreCreatesPricesTheCheckout_andAChangedFeeShowsAtOnce() throws Exception {
-		assertThat(quote(commune, "HTG").get("delivery").get("status").asString()).isEqualTo("OUTSIDE_AREA");
-		assertThat(quote(commune, "HTG").get("total").isNull()).isTrue();
+		assertThat(quote(locality, "HTG").get("delivery").get("status").asString()).isEqualTo("OUTSIDE_AREA");
+		assertThat(quote(locality, "HTG").get("total").isNull()).isTrue();
 
 		var zone = createZone("500");
-		var priced = quote(commune.toUpperCase(), "HTG");
+		var priced = quote(locality.toUpperCase(), "HTG");
 		assertThat(priced.get("delivery").get("status").asString()).isEqualTo("AVAILABLE");
 		assertThat(priced.get("delivery").get("fee").asString()).isEqualTo("500.00");
 		assertThat(priced.get("subtotal").asString()).isEqualTo("25000.00");
 		assertThat(priced.get("total").asString()).isEqualTo("25500.00");
 		assertThat(texts(priced.get("paymentMethods"))).contains("CASH_ON_DELIVERY").doesNotContain("CASH_AT_PICKUP");
 		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).contains("CASH_AT_PICKUP").doesNotContain("CASH_ON_DELIVERY");
-		assertThat(quote(commune, "USD").get("delivery").get("status").asString()).isEqualTo("CURRENCY_NOT_SERVED");
+		assertThat(quote(locality, "USD").get("delivery").get("status").asString()).isEqualTo("CURRENCY_NOT_SERVED");
 
 		var id = zone.get("id").asString();
-		var changed = zoneBody("Zone " + commune, "ACTIVE", commune, "750", "30000");
+		var changed = zoneBody("Zone " + locality, "ACTIVE", locality, "750", "30000");
 		changed.put("version", zone.get("version").asLong());
 		var saved = body(put("/api/v1/admin/delivery/zones/" + id, changed, owner).andExpect(status().isOk()).andReturn());
-		assertThat(quote(commune, "HTG").get("delivery").get("status").asString()).isEqualTo("BELOW_MINIMUM");
+		assertThat(quote(locality, "HTG").get("delivery").get("status").asString()).isEqualTo("BELOW_MINIMUM");
 		put("/api/v1/admin/delivery/zones/" + id, changed, owner).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("concurrent_update"));
 
-		var paused = zoneBody("Zone " + commune, "PAUSED", commune, "750", null);
+		var paused = zoneBody("Zone " + locality, "PAUSED", locality, "750", null);
 		paused.put("version", saved.get("version").asLong());
 		put("/api/v1/admin/delivery/zones/" + id, paused, owner).andExpect(status().isOk());
-		assertThat(quote(commune, "HTG").get("delivery").get("status").asString()).isEqualTo("ZONE_PAUSED");
+		assertThat(quote(locality, "HTG").get("delivery").get("status").asString()).isEqualTo("ZONE_PAUSED");
 
-		// one place, one live zone
-		post("/api/v1/admin/delivery/zones", zoneBody("Other " + commune, "ACTIVE", commune, "100", null), owner, null)
+		// one locality, one live zone (KEEP)
+		post("/api/v1/admin/delivery/zones", zoneBody("Other " + locality, "ACTIVE", locality, "100", null), owner, null)
 				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("zone_area_taken"));
-		post("/api/v1/admin/delivery/zones", Map.of("name", "Empty " + commune, "status", "ACTIVE"), owner, null).andExpect(status().isUnprocessableContent());
+		post("/api/v1/admin/delivery/zones", Map.of("name", "Empty " + locality, "status", "ACTIVE"), owner, null).andExpect(status().isUnprocessableContent());
 
 		var current = body(get("/api/v1/admin/delivery/zones/" + id, owner).andExpect(status().isOk()).andReturn());
 		send(MockMvcRequestBuilders.delete("/api/v1/admin/delivery/zones/" + id + "?version=" + current.get("version").asLong()), owner).andExpect(status().isNoContent());
@@ -222,7 +224,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		post("/api/v1/reservations", deliveryOrder(freshPhone(), null, "500", "HTG"), null, key())
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("payment_method_required"));
 		var elsewhere = deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG");
-		((Map<String, Object>) elsewhere.get("delivery")).put("commune", "Nowhere " + commune);
+		((Map<String, Object>) elsewhere.get("delivery")).put("locality", "Nowhere " + locality);
 		post("/api/v1/reservations", elsewhere, null, key()).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("delivery_outside_area"));
 		settings(true, true, false);
 		post("/api/v1/reservations", deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG"), null, key())
@@ -241,10 +243,10 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 	void aPlacedOrderKeepsItsDeliveryFee_whenTheZoneIsChangedLater() throws Exception {
 		var zone = createZone("500");
 		var order = place(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG"));
-		var changed = zoneBody("Zone " + commune, "ACTIVE", commune, "750", null);
+		var changed = zoneBody("Zone " + locality, "ACTIVE", locality, "750", null);
 		changed.put("version", zone.get("version").asLong());
 		put("/api/v1/admin/delivery/zones/" + zone.get("id").asString(), changed, owner).andExpect(status().isOk());
-		assertThat(quote(commune, "HTG").get("delivery").get("fee").asString()).isEqualTo("750.00");   // new orders pay the new fee
+		assertThat(quote(locality, "HTG").get("delivery").get("fee").asString()).isEqualTo("750.00");   // new orders pay the new fee
 		var customerView = lookup(order).toString();
 		var staffView = body(get("/api/v1/admin/reservations/" + order.id(), owner).andExpect(status().isOk()).andReturn()).toString();
 		for (var view : List.of(customerView, staffView)) {
@@ -256,7 +258,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 	void aDeliveryAddressThatIsIncomplete_isRefusedAndNothingIsHeld() throws Exception {
 		createZone("500");
 		int before = reserved();
-		for (var field : List.of("street", "commune", "department")) {
+		for (var field : List.of("street", "commune", "department", "locality")) {
 			for (var blank : new boolean[] { false, true }) {
 				var request = deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500", "HTG");
 				var delivery = (Map<String, Object>) request.get("delivery");
@@ -333,8 +335,16 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 
 		var failed = act(order, "delivery-failed", Map.of("reason", "nobody at home"), 200);
 		assertThat(failed.get("fulfillmentStatus").asString()).isEqualTo("READY_FOR_DISPATCH");
+		assertThat(mails(order, NotificationType.RESERVATION_DELIVERY_FAILED)).as("the customer is told when a delivery attempt failed").isEqualTo(1);
 		act(order, "dispatch", null, 200);
 		assertThat(mails(order, NotificationType.RESERVATION_OUT_FOR_DELIVERY)).isEqualTo(2);
+		// a second failed attempt is announced again (each attempt is its own event), and a refused action sends nothing
+		act(order, "delivery-failed", Map.of("reason", "gate locked"), 200);
+		assertThat(mails(order, NotificationType.RESERVATION_DELIVERY_FAILED)).isEqualTo(2);
+		act(order, "delivery-failed", Map.of("reason", "not out for delivery any more"), 409);
+		assertThat(mails(order, NotificationType.RESERVATION_DELIVERY_FAILED)).as("a refused action emits no message").isEqualTo(2);
+		act(order, "dispatch", null, 200);
+		assertThat(mails(order, NotificationType.RESERVATION_OUT_FOR_DELIVERY)).isEqualTo(3);
 
 		post("/api/v1/admin/reservations/" + order.id() + "/payments", Map.of("amount", "25500.00", "currency", "HTG", "method", "CASH_AT_PICKUP"), owner, key())
 				.andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("method_not_allowed"));
@@ -365,7 +375,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 
 	@Test
 	void payingOnlineAtOrderTime_thenDelivery_onlyAVerifiedProviderEventMarksItPaid() throws Exception {
-		var zoneBody = zoneBody("Zone " + commune, "ACTIVE", commune, "500", null);
+		var zoneBody = zoneBody("Zone " + locality, "ACTIVE", locality, "500", null);
 		zoneBody.put("rates", List.of(Map.of("currency", "USD", "fee", "5.00")));
 		post("/api/v1/admin/delivery/zones", zoneBody, owner, null).andExpect(status().isCreated());
 		var order = place(deliveryOrder(freshPhone(), "STRIPE_CHECKOUT", "5.00", "USD"));
@@ -517,7 +527,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		assertThat(options.get("summary").asString()).isNotEqualTo("NONE");
 		assertThat(offeredMethods()).containsExactlyInAnyOrder("CASH_AT_PICKUP", "CASH_ON_DELIVERY");
 		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).containsExactly("CASH_AT_PICKUP");
-		assertThat(texts(quote(commune, "HTG").get("paymentMethods"))).containsExactly("CASH_ON_DELIVERY");
+		assertThat(texts(quote(locality, "HTG").get("paymentMethods"))).containsExactly("CASH_ON_DELIVERY");
 		placedToPayLater(pickupOrder("PAY_LATER", "HTG"), "CASH_AT_PICKUP");
 		placedToPayLater(deliveryOrder(freshPhone(), "CASH_ON_DELIVERY", "500.00", "HTG"), "CASH_ON_DELIVERY");
 		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");
@@ -583,7 +593,7 @@ class OrderDeliveryApiIntegrationTest extends ReservationHttpSupport {
 		settings(true, false, false, false);
 		assertThat(offeredMethods()).isEmpty();
 		assertThat(texts(quote(null, "HTG").get("paymentMethods"))).isEmpty();
-		assertThat(texts(quote(commune, "HTG").get("paymentMethods"))).isEmpty();
+		assertThat(texts(quote(locality, "HTG").get("paymentMethods"))).isEmpty();
 		refused(pickupOrder(null, "HTG"), "payment_method_unavailable");
 		refused(pickupOrder("PAY_LATER", "HTG"), "payment_method_unavailable");
 		refused(pickupOrder("STRIPE_CHECKOUT", "USD"), "payment_method_unavailable");

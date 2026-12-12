@@ -79,6 +79,11 @@ The admin area `PUT`s from the browser to `<account>.r2.cloudflarestorage.com`, 
 Use the exact origin(s) of the web app (add `http://localhost:3100` only on a development bucket). Reading images through the public domain needs no CORS for `<img>` tags.
 Remember: an **expired** URL answers 403 without CORS headers, so the browser reports a generic network error; the admin UI should treat a failed PUT as "request a new upload".
 
+**Upload refused with 403: read the XML code before touching CORS.** No R2 error answer carries CORS headers, so the browser shows any refused PUT as a network error; DevTools still shows the status and body.
+- `OPTIONS` 403 `CORS not configured for this bucket`: origin missing from the CORS rule (§5).
+- `PUT` 403 `AccessDenied`: the token in `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` cannot WRITE this bucket (created as *Object Read only*, or scoped to another bucket). Replace it with an **Object Read & Write** token for this bucket (§4). The `storage` health check only reads (HEAD of a missing key), so it stays UP with a read-only token. Seen on `ana-depot-dev` on 2026-12-11: HeadBucket and ListObjects OK, PutObject and DeleteObject `AccessDenied`, also when signed directly by the SDK (no browser, no presigned URL).
+- `PUT` 403 `SignatureDoesNotMatch`: the request's Content-Type or Content-Length differs from the signed values (the client must send the ticket's headers and exactly the declared number of bytes).
+
 ## 6. Public reads
 Decision and alternatives: [ADR 0014](adr/0014-cloudflare-r2-object-storage.md). Summary: serve images from a **custom domain** attached to the bucket (R2 > bucket > Settings > Public access >
 Connect domain; the domain's DNS must be on Cloudflare), set `R2_PUBLIC_BASE_URL=https://<images-domain>`. `r2.dev` is acceptable only on a development bucket (rate limited, no caching/WAF).

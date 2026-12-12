@@ -75,8 +75,9 @@ final class AdminReservationDtos {
 			String fulfillmentMethod, String fulfillmentStatus, String paymentMethod, String deliveryZoneName) {
 	}
 
+	/** As the customer's view: {@code address} is the full structured address, the flat place fields are kept for clients written before it. */
 	record Delivery(UUID zoneId, String zoneName, String currency, String fee, String department, String commune, String locality, String street, String directions, Integer minDays,
-			Integer maxDays, Instant dispatchedAt) {
+			Integer maxDays, Instant dispatchedAt, DeliveryAddressView address) {
 
 		/** Personal data: never printed. */
 		@Override
@@ -151,8 +152,8 @@ final class AdminReservationDtos {
 
 	private static Delivery delivery(Reservation r) {
 		var d = r.delivery();
-		return d == null ? null : new Delivery(d.zoneId(), d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department().name(), d.address().commune(),
-				d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt());
+		return d == null ? null : new Delivery(d.zoneId(), d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department() == null ? null : d.address().department().name(),
+				d.address().commune(), d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt(), DeliveryAddressView.of(d.address()));
 	}
 
 	private static Contact contact(Reservation r) {

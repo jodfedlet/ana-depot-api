@@ -56,6 +56,21 @@ class ReservationEntity {
 	String deliveryLocality;
 	String deliveryStreet;
 	String deliveryDirections;
+	// structured address (V33): ISO country; Haiti = dataset identifiers + names; elsewhere = region/city/district/postal code
+	String deliveryCountry;
+	String deliveryDepartmentId;
+	String deliveryDepartmentName;
+	String deliveryCommuneId;
+	String deliverySectionId;
+	String deliverySectionName;
+	String deliveryRegion;
+	String deliveryCity;
+	String deliveryDistrict;
+	String deliveryPostalCode;
+	@Column(name = "delivery_address_line2")
+	String deliveryAddressLine2;
+	String deliveryLandmark;
+	String deliveryPhone;
 	Integer deliveryMinDays;
 	Integer deliveryMaxDays;
 	Instant dispatchedAt;

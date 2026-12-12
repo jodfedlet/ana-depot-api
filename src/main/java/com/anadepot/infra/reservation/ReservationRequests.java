@@ -47,7 +47,8 @@ public final class ReservationRequests {
 	}
 
 	/** {@code expectedFee}: the fee the customer was shown (from the checkout quote), as decimal text. It is only compared: the server computes the fee. */
-	public record DeliveryRequest(String department, String commune, String locality, String street, String directions, String expectedFee) {
+	public record DeliveryRequest(String country, String departmentId, String communeId, String sectionId, String department, String commune, String locality, String street,
+			String addressLine2, String landmark, String region, String city, String district, String postalCode, String directions, String phone, String expectedFee) {
 		/** Personal data: never printed. */
 		@Override
 		public String toString() {
@@ -72,7 +73,8 @@ public final class ReservationRequests {
 	}
 
 	/** Validates everything, collecting all issues; returns the domain command only when there are none. */
-	static SubmitReservationCommand toCommand(CreateReservationRequest body, com.anadepot.core.shared.Actor actor, String idempotencyKey, boolean termsRequired) {
+	static SubmitReservationCommand toCommand(CreateReservationRequest body, com.anadepot.core.shared.Actor actor, String idempotencyKey, boolean termsRequired,
+			com.anadepot.core.delivery.model.HaitiDivisions divisions) {
 		var issues = new ArrayList<FieldIssue>();
 		var lines = new ArrayList<SubmitReservationCommand.Line>();
 		if (body == null) {
@@ -133,20 +135,18 @@ public final class ReservationRequests {
 				issues.add(new FieldIssue("paymentMethod", "invalid"));
 			}
 		}
-		var delivery = body.delivery() == null ? null : delivery(body.delivery(), issues);
+		var delivery = body.delivery() == null ? null : delivery(body.delivery(), divisions, issues);
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
 		return new SubmitReservationCommand(List.copyOf(lines), contact, locale, null, actor, idempotencyKey).withPaymentMethod(paymentMethod).withDelivery(delivery);
 	}
 
-	private static SubmitReservationCommand.Delivery delivery(DeliveryRequest d, List<FieldIssue> issues) {
+	private static SubmitReservationCommand.Delivery delivery(DeliveryRequest d, com.anadepot.core.delivery.model.HaitiDivisions divisions, List<FieldIssue> issues) {
 		int before = issues.size();
-		var department = department("delivery.department", d.department(), issues);
-		text("delivery.commune", d.commune(), 80, true, issues);
-		text("delivery.locality", d.locality(), 80, false, issues);
-		text("delivery.street", d.street(), 200, true, issues);
-		text("delivery.directions", d.directions(), 500, false, issues);
+		var address = new com.anadepot.core.delivery.model.AddressInput(d.country(), d.departmentId(), d.communeId(), d.sectionId(), d.department(), d.commune(), d.locality(), d.street(),
+				d.addressLine2(), d.landmark(), d.region(), d.city(), d.district(), d.postalCode(), d.directions(), d.phone())
+				.resolve(divisions, "delivery", com.anadepot.core.delivery.model.AddressInput.Purpose.ORDER, issues);
 		java.math.BigDecimal fee = null;
 		if (d.expectedFee() == null || d.expectedFee().isBlank()) {
 			issues.add(new FieldIssue("delivery.expectedFee", "required"));
@@ -155,33 +155,7 @@ public final class ReservationRequests {
 		} else {
 			fee = new java.math.BigDecimal(d.expectedFee().strip());
 		}
-		return issues.size() > before ? null
-				: new SubmitReservationCommand.Delivery(new com.anadepot.core.delivery.model.DeliveryAddress(department, d.commune(), d.locality(), d.street(), d.directions()), fee);
-	}
-
-	static com.anadepot.core.delivery.model.HaitiDepartment department(String field, String value, List<FieldIssue> issues) {
-		if (value == null || value.isBlank()) {
-			issues.add(new FieldIssue(field, "required"));
-			return null;
-		}
-		try {
-			return com.anadepot.core.delivery.model.HaitiDepartment.valueOf(value.strip().toUpperCase(java.util.Locale.ROOT));
-		} catch (IllegalArgumentException e) {
-			issues.add(new FieldIssue(field, "invalid"));
-			return null;
-		}
-	}
-
-	static void text(String field, String value, int max, boolean required, List<FieldIssue> issues) {
-		if (value == null || value.isBlank()) {
-			if (required) {
-				issues.add(new FieldIssue(field, "required"));
-			}
-		} else if (value.strip().length() > max) {
-			issues.add(new FieldIssue(field, "too_long"));
-		} else if (value.chars().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\r')) {
-			issues.add(new FieldIssue(field, "invalid"));
-		}
+		return issues.size() > before || address == null ? null : new SubmitReservationCommand.Delivery(address, fee);
 	}
 
 	public static Contact toContact(ProfileRequest body) {

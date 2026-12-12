@@ -159,15 +159,27 @@ Adds `methods: [{ method, fulfillments: [PICKUP|DELIVERY], currencies }]` and `f
 
 Paying online and paying later coexist. `CASH_ON_DELIVERY` and `CASH_AT_PICKUP` never depend on an online provider: with card, MonCash and NatCash off or unreachable they are still listed and orders are accepted. A request waits at most about 3 seconds for the card provider's eligibility check, then answers without card (`onlineStatus: TEMPORARILY_UNAVAILABLE`, or the last known answer). `methods` empty means the store can take no order. Placing a cash order calls no provider, and the order is `UNPAID` until staff record the cash. Repeating a submission with the same `Idempotency-Key` returns the order already placed, even if its method has been switched off since.
 
+### Delivery addresses (structured, 2026-12-11)
+An address says WHERE an order goes; zones, fees and methods stay the store's configuration (a valid address nobody serves answers `OUTSIDE_AREA`).
+* `country`: ISO 3166-1 alpha-2 (the 249 assigned codes), required. Never a country name.
+* **Haiti (`HT`)**: `departmentId` and `communeId` required, `sectionId` optional, all identifiers of `GET /store/geo/haiti`. The server checks that the commune belongs to the department (`not_in_department`) and the section to the commune (`not_in_commune`); unknown identifiers are `invalid`. To order: `locality` (neighbourhood, ≤80) and `street` (≤200) are required.
+* **Other countries**: `city` (≤80) required; `region`, `district` (≤80) and `postalCode` (≤16, letters, digits, spaces, hyphens) optional; `street` required to order; `addressLine2` (≤120) optional. Haitian identifiers are not required and are ignored.
+* Both: `landmark` (≤200), `directions` (≤500), `phone` (a delivery phone other than the contact's: 6–15 digits) optional.
+* Errors: 422 `validation_failed`, `errors[{field: "delivery.<name>", code}]`, codes `required | invalid | too_long | not_in_department | not_in_commune`.
+* Former shape, still accepted: no `country`, `department` = `OUEST`… and `commune` = a name: read as Haiti, the commune looked up by name (accents and case ignored) among THAT department's communes only (`delivery.commune: invalid` otherwise).
+
+### `GET /store/geo/haiti` (public)
+`{ country: "HT", source{name, url, license, attribution, revision, retrieved}, departments[{id, name, communes[{id, name, sections[{id, name}]}]}] }`: 10 departments, 140 communes, 570 communal sections of the Open Admin Data dataset (CC-BY-4.0) shipped in the API (`src/main/resources/geo/haiti`, see `docs/geo-data.md`). Identifiers (`HT01`, `HT0111`, `HT0111-01`) and spellings are the dataset's. `Cache-Control: public, max-age=86400`, `ETag` = the dataset's SHA-256 (304 on `If-None-Match`).
+
 ### `GET /store/delivery` (public)
-`{ enabled, zones: [{ name, paused, areas[{department, commune, locality}], rates[{currency, fee, minimumOrder}], minDays, maxDays, deliveryDays, notes }] }`. Inactive zones are never listed. `enabled` is false (and `zones` empty) when delivery is switched off or no zone is active.
+`{ enabled, zones: [{ name, paused, areas[{department, communeId, commune, locality}], rates[{currency, fee, minimumOrder}], minDays, maxDays, deliveryDays, notes }] }`. Inactive zones are never listed. `enabled` is false (and `zones` empty) when delivery is switched off or no zone is active.
 
 ### `POST /store/checkout-quote` (public)
-`{ lines: [{productId, variantId?, quantity, currency}], delivery?: {department, commune, locality?} }` -> `{ currency, lines, subtotal, delivery | null, total | null, paymentMethods, pickupAvailable }`.
-Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLED | OUTSIDE_AREA | ZONE_PAUSED | CURRENCY_NOT_SERVED | BELOW_MINIMUM`, with `zoneName, fee, minimumOrder, minDays, maxDays` when a zone was found. `total` is null when delivery was asked for and is not available. Nothing is reserved. The most specific covering area wins (locality, then commune, then department); place names are compared ignoring case and accents.
+`{ lines: [{productId, variantId?, quantity, currency}], delivery?: {country, departmentId?, communeId?, sectionId?, locality?, region?, city?, district?, postalCode?} }` (the place of a delivery address, see "Delivery addresses") -> `{ currency, lines, subtotal, delivery | null, total | null, paymentMethods, pickupAvailable }`.
+Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLED | OUTSIDE_AREA | ZONE_PAUSED | CURRENCY_NOT_SERVED | BELOW_MINIMUM`, with `zoneName, fee, minimumOrder, minDays, maxDays` when a zone was found. `total` is null when delivery was asked for and is not available. Nothing is reserved. The most specific covering area wins (locality, then commune, then department); communes are compared by dataset identifier (by name, ignoring case and accents, for an area or order recorded before identifiers), localities by name. Zones cover Haiti only: an address abroad is `OUTSIDE_AREA`.
 
 ### `POST /reservations`: extra fields
-* `delivery?: { department, commune, locality?, street, directions?, expectedFee }` (absent = pickup). The fee is recalculated by the server; `expectedFee` is only compared, so a customer is never charged a fee they did not see (`delivery_fee_changed`). The zone, fee, address and estimate are snapshotted on the order and never change afterwards.
+* `delivery?: { <a delivery address, see "Delivery addresses">, expectedFee }` (absent = pickup). The fee is recalculated by the server; `expectedFee` is only compared, so a customer is never charged a fee they did not see (`delivery_fee_changed`). The zone, fee, address and estimate are snapshotted on the order and never change afterwards.
 * `paymentMethod?: STRIPE_CHECKOUT | MONCASH | NATCASH | CASH_ON_DELIVERY` (absent = cash at pickup; a delivery order must name one).
 * The one-currency rule, stock reservation, idempotency and terms rules are unchanged. The delivery fee is part of the order total in the order's currency.
 
@@ -175,7 +187,7 @@ Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLE
 `{ phone, method }` -> `CustomerReservationView`. Same proof as the lookup (identical 404 `reservation_not_found`). 409 `payment_in_progress` / `invalid_status`. Lets a customer whose online payment failed choose another method on the SAME order (no second order).
 
 ### `CustomerReservationView`: extra fields
-`fulfillment: { method PICKUP|DELIVERY, status, delivery | null }`, `paymentMethod`, `itemsSubtotal[]`, `canPayOnline`, `canChangePayment`. `fulfillment.status`: `NOT_STARTED, PREPARING, READY_FOR_PICKUP, READY_FOR_DISPATCH, OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, CANCELLED`. `events` add `OUT_FOR_DELIVERY` and `DELIVERY_FAILED` (without the staff reason). A delivery order has no pickup snapshot and no pickup deadline.
+`fulfillment: { method PICKUP|DELIVERY, status, delivery | null }` (`delivery.address`: `{country, departmentId, departmentName, communeId, communeName, sectionId, sectionName, locality, region, city, district, postalCode, street, addressLine2, landmark, directions, phone}`, the snapshot recorded with the order; the flat `department` (null outside Haiti), `commune` (the city outside Haiti), `locality`, `street`, `directions` are kept for older clients), `paymentMethod`, `itemsSubtotal[]`, `canPayOnline`, `canChangePayment`. `fulfillment.status`: `NOT_STARTED, PREPARING, READY_FOR_PICKUP, READY_FOR_DISPATCH, OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, CANCELLED`. `events` add `OUT_FOR_DELIVERY` and `DELIVERY_FAILED` (without the staff reason). A delivery order has no pickup snapshot and no pickup deadline.
 
 ### Payment rules
 * Card: when the customer chose card, online payment may start as soon as the order exists (this changes D4). Only the verified provider webhook records money; a browser redirect proves nothing. Choosing card does not mark an order paid.
@@ -194,8 +206,9 @@ Prices and the fee come from the server. `delivery.status`: `AVAILABLE | DISABLE
 | `POST /admin/reservations/{id}/dispatch` | out for delivery | `RESERVATIONS` |
 | `POST /admin/reservations/{id}/delivery-failed` | `{ reason }`: back to ready, payments untouched | `RESERVATIONS` |
 
+Zone areas: `{department, communeId?, commune?, locality?}`; the commune is the dataset's and must belong to the department (`areas[i].communeId: not_in_department | invalid`; a `commune` name alone is looked up in the department, `areas[i].commune: invalid` if it is not one of its communes) and is stored with its identifier and official spelling.
 Codes: `zone_name_invalid, zone_name_taken, zone_coverage_required, zone_area_duplicate, zone_area_taken, zone_rate_required, rate_invalid, zone_delay_invalid, zone_status_invalid, zone_in_use, area_invalid`.
-`GET /admin/reservations` adds `fulfillment, paymentMethod, zoneId`; rows add `fulfillmentMethod, fulfillmentStatus, paymentMethod, deliveryZoneName`; the detail adds `fulfillmentMethod, fulfillmentStatus, paymentMethod, delivery{...}` (`pickup` is null for a delivery order) and `allowedActions` add `DISPATCH, DELIVERY_FAILED` (`COLLECT` means "delivered" for a delivery order).
+`GET /admin/reservations` adds `fulfillment, paymentMethod, zoneId`; rows add `fulfillmentMethod, fulfillmentStatus, paymentMethod, deliveryZoneName`; the detail adds `fulfillmentMethod, fulfillmentStatus, paymentMethod, delivery{..., address}` (`pickup` is null for a delivery order) and `allowedActions` add `DISPATCH, DELIVERY_FAILED` (`COLLECT` means "delivered" for a delivery order).
 
 ## Reservations
 
@@ -558,6 +571,7 @@ each endpoint (some group several under one heading); the browser client's use o
 | `POST /api/v1/reservations/{reference}/payments/status` |
 | `POST /api/v1/store/checkout-quote` |
 | `GET /api/v1/store/delivery` |
+| `GET /api/v1/store/geo/haiti` |
 | `GET /api/v1/store/payment-options` |
 | `GET /api/v1/store/pickup` |
 | `GET /api/v1/store/policies` |

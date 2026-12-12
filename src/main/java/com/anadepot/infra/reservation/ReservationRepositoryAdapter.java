@@ -106,11 +106,26 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 			e.deliveryZoneId = d.zoneId();
 			e.deliveryZoneName = d.zoneName();
 			e.deliveryFee = d.fee().amount();
-			e.deliveryDepartment = d.address().department();
-			e.deliveryCommune = d.address().commune();
-			e.deliveryLocality = d.address().locality();
-			e.deliveryStreet = d.address().street();
-			e.deliveryDirections = d.address().directions();
+			var a = d.address();
+			var h = a.haiti();
+			e.deliveryCountry = a.country();
+			e.deliveryDepartment = h == null ? null : h.department();
+			e.deliveryDepartmentId = h == null ? null : h.departmentId();
+			e.deliveryDepartmentName = h == null ? null : h.departmentName();
+			e.deliveryCommune = h == null ? null : h.commune();
+			e.deliveryCommuneId = h == null ? null : h.communeId();
+			e.deliverySectionId = h == null ? null : h.sectionId();
+			e.deliverySectionName = h == null ? null : h.section();
+			e.deliveryRegion = a.region();
+			e.deliveryCity = a.city();
+			e.deliveryDistrict = a.district();
+			e.deliveryPostalCode = a.postalCode();
+			e.deliveryLocality = a.locality();
+			e.deliveryStreet = a.street();
+			e.deliveryAddressLine2 = a.addressLine2();
+			e.deliveryLandmark = a.landmark();
+			e.deliveryDirections = a.directions();
+			e.deliveryPhone = a.phone();
 			e.deliveryMinDays = d.minDays();
 			e.deliveryMaxDays = d.maxDays();
 		}
@@ -309,11 +324,21 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 		var contact = new Contact(e.contactFirstName, e.contactLastName, e.contactDialCode, e.contactPhone, e.contactEmail);
 		var delivery = e.fulfillmentMethod != FulfillmentMethod.DELIVERY ? null
 				: new DeliveryDetails(e.deliveryZoneId, e.deliveryZoneName, Money.of(e.deliveryFee, e.totals.getFirst().currency),
-						new DeliveryAddress(e.deliveryDepartment, e.deliveryCommune, e.deliveryLocality, e.deliveryStreet, e.deliveryDirections), e.deliveryMinDays, e.deliveryMaxDays);
+						address(e), e.deliveryMinDays, e.deliveryMaxDays);
 		var restored = new Reservation(e.id, e.reference, e.locale, contact, e.customerId, lines, totals, paid, e.pickupSnapshot, e.createdAt, e.status, e.readyAt, e.expiresAt, history, notes,
 				delivery, e.paymentMethod, e.dispatchedAt);
 		restored.restoreTerms(e.termsVersion, e.termsAcceptedAt);
 		return restored;
+	}
+
+	/** The address as recorded on the order. Orders placed before V33 were Haitian (the migration filled their country; a missing one is read as Haiti too). */
+	private static DeliveryAddress address(ReservationEntity e) {
+		var country = e.deliveryCountry == null ? com.anadepot.core.delivery.model.IsoCountries.HAITI : e.deliveryCountry;
+		var haiti = e.deliveryDepartment == null ? null
+				: new com.anadepot.core.delivery.model.HaitiPlace(e.deliveryDepartment, e.deliveryDepartmentId, e.deliveryDepartmentName, e.deliveryCommuneId, e.deliveryCommune,
+						e.deliverySectionId, e.deliverySectionName);
+		return new DeliveryAddress(country, haiti, e.deliveryRegion, e.deliveryCity, e.deliveryDistrict, e.deliveryPostalCode, e.deliveryLocality, e.deliveryStreet,
+				e.deliveryAddressLine2, e.deliveryLandmark, e.deliveryDirections, e.deliveryPhone);
 	}
 
 	@Override

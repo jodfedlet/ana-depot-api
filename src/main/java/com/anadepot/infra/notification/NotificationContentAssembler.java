@@ -119,9 +119,9 @@ class NotificationContentAssembler {
 				attempt, cardAvailable, pickupOpen && checkout.get().cashAtPickup(), support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
 		var d = r.delivery();
 		if (d != null) {
-			var place = java.util.stream.Stream.of(d.address().street(), d.address().locality(), d.address().commune(), departmentName(d.address().department()))
-					.filter(s -> s != null && !s.isBlank()).collect(java.util.stream.Collectors.joining(", "));
-			view = view.withDelivery(new EmailView.Delivery(place, d.address().directions(), EmailFormat.money(d.fee(), locale), d.minDays(), d.maxDays(),
+			var a = d.address();
+			var directions = java.util.stream.Stream.of(a.landmark(), a.directions()).filter(s -> s != null && !s.isBlank()).collect(java.util.stream.Collectors.joining(" — "));
+			view = view.withDelivery(new EmailView.Delivery(place(a, locale), directions.isEmpty() ? null : directions, EmailFormat.money(d.fee(), locale), d.minDays(), d.maxDays(),
 					r.paymentMethod() == PaymentMethod.CASH_ON_DELIVERY));
 		}
 		if (n.type().isManualPayment()) {
@@ -180,6 +180,7 @@ class NotificationContentAssembler {
 			case RESERVATION_READY_FOR_PICKUP -> ReservationStatus.READY_FOR_PICKUP;
 			case RESERVATION_COLLECTED -> ReservationStatus.COLLECTED;
 			case RESERVATION_OUT_FOR_DELIVERY -> ReservationStatus.READY_FOR_PICKUP;   // "on its way" is not sent once delivered or cancelled
+			case RESERVATION_DELIVERY_FAILED -> ReservationStatus.READY_FOR_PICKUP;    // "could not deliver" is not sent once the order was cancelled or delivered meanwhile
 			case RESERVATION_CANCELLED -> ReservationStatus.CANCELLED;
 			case RESERVATION_EXPIRED -> ReservationStatus.EXPIRED;
 			case RESERVATION_EXPIRING -> ReservationStatus.READY_FOR_PICKUP;   // a reminder to collect is only true while it is still waiting
@@ -205,10 +206,23 @@ class NotificationContentAssembler {
 		};
 	}
 
-	/** NORD_EST -> "Nord-Est": the departments' names are the same in French, Creole and English. */
+	/**
+	 * One line, most precise first. Haiti: street, building, locality, communal section, commune, department (dataset names, the same in every language). Elsewhere: street, building,
+	 * district, city, region, postal code and the country's name in the message's language (Creole has no country names in the JDK: French ones).
+	 */
+	static String place(com.anadepot.core.delivery.model.DeliveryAddress a, String locale) {
+		var h = a.haiti();
+		var parts = h != null
+				? java.util.stream.Stream.of(a.street(), a.addressLine2(), a.locality(), h.section(), h.commune(), h.departmentName() != null ? h.departmentName() : departmentName(h.department()))
+				: java.util.stream.Stream.of(a.street(), a.addressLine2(), a.district(), a.city(), a.region(), a.postalCode(),
+						java.util.Locale.of("", a.country()).getDisplayCountry(java.util.Locale.forLanguageTag("ht".equals(locale) ? "fr" : locale)));
+		return parts.filter(s -> s != null && !s.isBlank()).collect(java.util.stream.Collectors.joining(", "));
+	}
+
+	/** NORD_EST -> "Nord-Est" (orders recorded without the dataset's name). */
 	private static String departmentName(com.anadepot.core.delivery.model.HaitiDepartment d) {
 		if (d == com.anadepot.core.delivery.model.HaitiDepartment.GRAND_ANSE) {
-			return "Grand’Anse";
+			return "Grande'Anse";
 		}
 		return java.util.Arrays.stream(d.name().split("_")).map(w -> w.charAt(0) + w.substring(1).toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.joining("-"));
 	}

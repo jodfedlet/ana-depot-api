@@ -73,6 +73,7 @@ class DeliveryZoneRepositoryAdapter implements DeliveryZoneRepository {
 			a.zone = e;
 			a.position = position++;
 			a.department = area.department();
+			a.communeId = area.communeId();
 			a.commune = area.commune();
 			a.locality = area.locality();
 			e.areas.add(a);
@@ -125,7 +126,7 @@ class DeliveryZoneRepositoryAdapter implements DeliveryZoneRepository {
 
 	@SuppressWarnings("unchecked")
 	private static DeliveryZone toDomain(DeliveryZoneEntity e) {
-		var areas = e.areas.stream().map(a -> new CoverageArea(a.department, a.commune, a.locality)).toList();
+		var areas = e.areas.stream().map(a -> new CoverageArea(a.department, a.communeId, a.commune, a.locality)).toList();
 		var rates = e.rates.stream().map(r -> new ZoneRate(Money.of(r.fee, r.currency), r.minimumOrder == null ? null : Money.of(r.minimumOrder, r.currency))).toList();
 		var days = e.deliveryDays == null ? java.util.Set.<DayOfWeek>of() : Arrays.stream(e.deliveryDays.split(",")).map(DayOfWeek::valueOf).collect(Collectors.toSet());
 		var notes = e.notes == null ? LocalizedText.empty() : new LocalizedText((Map<String, String>) Json.read(e.notes, Map.class));

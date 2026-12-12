@@ -328,6 +328,42 @@ class AdminProductApiIntegrationTest extends ApiTestSupport {
 		send(MockMvcRequestBuilders.delete(BASE + "/" + published.get("id").asString()), staffToken).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("product_in_use"));
 	}
 
+	/**
+	 * The documented contract of `q` (docs/api.md): the public full-text query (names, SKUs, brand, CATEGORY names...) plus SKU / variant SKU / slug prefix, the exact SKU
+	 * ranking first. A product with no SKU is found by what it does have; it never matches a SKU lookup. Pages of one search stay consistent.
+	 */
+	@Test
+	void skuLookupFindsTheProductWhoseSkuItIs_anOptionalSkuNeverMatchesIt_andPagesStayConsistent() throws Exception {
+		var tag = unique("sk").replace("-", "");
+		var sku = "ZK-" + tag;
+		var withSku = create(product(sku, "name", Map.of("fr", "Perceuse " + tag, "ht", "Persez " + tag)));
+		var noSku = create(product(null, "name", Map.of("fr", "Tournevis " + tag, "ht", "Tounvis " + tag)));
+		var namedLikeTheSku = create(product("OTHER-" + tag, "name", Map.of("fr", "ZK " + tag, "ht", "ZK " + tag)));
+		org.assertj.core.api.Assertions.assertThat(noSku.get("sku") == null || noSku.get("sku").isNull()).as("the SKU is optional: none is invented").isTrue();
+
+		// the SKU as typed: its product, and only what ALSO matches the same terms
+		var bySku = JSON.readTree(get(BASE + "?q=" + sku, staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		org.assertj.core.api.Assertions.assertThat(bySku.get("items").get(0).get("id").asString()).as("the exact SKU ranks first").isEqualTo(withSku.get("id").asString());
+		for (var item : bySku.get("items")) {
+			org.assertj.core.api.Assertions.assertThat(item.get("id").asString()).as("a product without SKU is not found by a SKU").isNotEqualTo(noSku.get("id").asString());
+		}
+		// a SKU prefix finds it too
+		get(BASE + "?q=ZK-" + tag.substring(0, tag.length() - 1), staffToken).andExpect(jsonPath("$.items[?(@.id=='" + withSku.get("id").asString() + "')]").exists());
+		// the product without SKU is found by its own name, and by the tag all three share
+		get(BASE + "?q=tournevis+" + tag, staffToken).andExpect(jsonPath("$.totalItems").value(1)).andExpect(jsonPath("$.items[0].id").value(noSku.get("id").asString()));
+		get(BASE + "?q=" + tag, staffToken).andExpect(jsonPath("$.totalItems").value(3));
+
+		// pages of one search: same total, each product exactly once
+		var seen = new java.util.HashSet<String>();
+		for (int page = 0; page < 3; page++) {
+			var body = JSON.readTree(get(BASE + "?q=" + tag + "&size=1&page=" + page, staffToken).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+			org.assertj.core.api.Assertions.assertThat(body.get("totalItems").asInt()).isEqualTo(3);
+			org.assertj.core.api.Assertions.assertThat(body.get("items").size()).isEqualTo(1);
+			seen.add(body.get("items").get(0).get("id").asString());
+		}
+		org.assertj.core.api.Assertions.assertThat(seen).containsExactlyInAnyOrder(withSku.get("id").asString(), noSku.get("id").asString(), namedLikeTheSku.get("id").asString());
+	}
+
 	@Test
 	void listFiltersSearchesSortsPaginatesAndStaffSeeDraftsThePublicDoesNot() throws Exception {
 		var tag = unique("lt").replace("-", "");

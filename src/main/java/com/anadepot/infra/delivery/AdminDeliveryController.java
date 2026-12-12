@@ -3,6 +3,7 @@ package com.anadepot.infra.delivery;
 import com.anadepot.core.delivery.model.CoverageArea;
 import com.anadepot.core.delivery.model.DeliveryZone;
 import com.anadepot.core.delivery.model.HaitiDepartment;
+import com.anadepot.core.delivery.model.HaitiDivisions;
 import com.anadepot.core.delivery.model.ZoneRate;
 import com.anadepot.core.delivery.model.ZoneStatus;
 import com.anadepot.core.delivery.repository.DeliveryZoneRepository.OrderCount;
@@ -43,12 +44,16 @@ class AdminDeliveryController {
 	private final DeliveryService deliveries;
 	private final CheckoutSettingsService settings;
 
-	AdminDeliveryController(DeliveryService deliveries, CheckoutSettingsService settings) {
+	private final HaitiDivisions divisions;
+
+	AdminDeliveryController(DeliveryService deliveries, CheckoutSettingsService settings, HaitiDivisions divisions) {
+		this.divisions = divisions;
 		this.deliveries = deliveries;
 		this.settings = settings;
 	}
 
-	record Area(String department, String commune, String locality) {
+	/** {@code communeId}: the commune's identifier in the administrative dataset (preferred); {@code commune} alone is looked up by name in the department. */
+	record Area(String department, String communeId, String commune, String locality) {
 	}
 
 	record Rate(String currency, String fee, String minimumOrder) {
@@ -96,7 +101,7 @@ class AdminDeliveryController {
 		return ResponseEntity.noContent().build();
 	}
 
-	private static DeliveryZone zone(UUID id, ZoneRequest body) {
+	private DeliveryZone zone(UUID id, ZoneRequest body) {
 		if (body == null) {
 			throw new FieldValidationException(List.of(new FieldIssue("body", "required")));
 		}
@@ -122,12 +127,22 @@ class AdminDeliveryController {
 			} catch (IllegalArgumentException e) {
 				issues.add(new FieldIssue(at + "department", "invalid"));
 			}
-			if (a != null && a.locality() != null && !a.locality().isBlank() && (a.commune() == null || a.commune().isBlank())) {
-				issues.add(new FieldIssue(at + "commune", "required"));
+			boolean hasCommune = a != null && (has(a.communeId()) || has(a.commune()));
+			if (a != null && has(a.locality()) && !hasCommune) {
+				issues.add(new FieldIssue(at + "communeId", "required"));
 			} else if (a != null && (a.commune() != null && a.commune().length() > 80 || a.locality() != null && a.locality().length() > 80)) {
 				issues.add(new FieldIssue(at + "commune", "too_long"));
+			} else if (department != null && !hasCommune) {
+				areas.add(new CoverageArea(department, null, null));
 			} else if (department != null) {
-				areas.add(new CoverageArea(department, a.commune(), a.locality()));
+				// the commune is the dataset's, of THIS department: by identifier, or by name for clients written before the dataset
+				var depId = department.datasetId();
+				var commune = has(a.communeId()) ? divisions.commune(a.communeId().strip()).filter(c -> c.departmentId().equals(depId)) : divisions.communeNamed(depId, a.commune());
+				if (commune.isEmpty()) {
+					issues.add(new FieldIssue(at + (has(a.communeId()) ? "communeId" : "commune"), has(a.communeId()) && divisions.commune(a.communeId().strip()).isPresent() ? "not_in_department" : "invalid"));
+				} else {
+					areas.add(new CoverageArea(department, commune.get().id(), commune.get().name(), a.locality()));
+				}
 			}
 		}
 		var rates = new ArrayList<ZoneRate>();
@@ -182,9 +197,13 @@ class AdminDeliveryController {
 	}
 
 	private static ZoneView view(DeliveryZone z, OrderCount count) {
-		return new ZoneView(z.id(), z.name(), z.status().name(), z.areas().stream().map(a -> new Area(a.department().name(), a.commune(), a.locality())).toList(),
+		return new ZoneView(z.id(), z.name(), z.status().name(), z.areas().stream().map(a -> new Area(a.department().name(), a.communeId(), a.commune(), a.locality())).toList(),
 				z.rates().stream().map(r -> new Rate(r.fee().currency().name(), r.fee().amount().toPlainString(), r.minimumOrder() == null ? null : r.minimumOrder().amount().toPlainString())).toList(),
 				z.minDays(), z.maxDays(), z.deliveryDays().stream().sorted().toList(), z.notes() == null ? Map.of() : z.notes().values(), z.version(), z.createdAt(), z.updatedAt(),
 				count == null ? 0 : count.open(), count == null ? 0 : count.total());
+	}
+
+	private static boolean has(String s) {
+		return s != null && !s.isBlank();
 	}
 }

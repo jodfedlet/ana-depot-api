@@ -23,6 +23,8 @@ class DeliveryZoneAreaEntity {
 	int position;
 	@Enumerated(EnumType.STRING)
 	HaitiDepartment department;
+	/** The commune's identifier in the administrative dataset; null for an area typed before V33. */
+	String communeId;
 	String commune;
 	String locality;
 

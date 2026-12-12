@@ -96,15 +96,49 @@ The store is an online shop: what the code calls a *reservation* is the customer
 * The fee is computed by the server, snapshotted on the order and added to the total in the order's currency. No conversion.
 * Payment status stays derived from the ledger and is independent of fulfillment.
 
+### Order lifecycle: status, payment and fulfilment are three separate things
+Verified against `Reservation` (the model enforces every guard below; the API also answers `allowedActions`, so a client never offers a move the server would refuse).
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING_REVIEW: place order (stock held)
+  PENDING_REVIEW --> CONFIRMED: accept
+  PENDING_REVIEW --> REJECTED: reject (reason)
+  CONFIRMED --> PREPARING: start preparing
+  CONFIRMED --> READY: mark ready
+  PREPARING --> READY: mark ready
+  READY --> COLLECTED: collect / mark delivered (every currency PAID)
+  PENDING_REVIEW --> CANCELLED: cancel (reason; the customer may cancel here)
+  CONFIRMED --> CANCELLED: cancel (reason; the customer may cancel here)
+  PREPARING --> CANCELLED: cancel (staff, reason)
+  READY --> CANCELLED: cancel (staff, reason)
+  READY --> EXPIRED: system job (only a READY pickup order with a deadline; a delivery order has none)
+```
+(`READY` is `READY_FOR_PICKUP` in the code, for both fulfilment methods.)
+
+| Axis | Values | Derived from | Changed by |
+|---|---|---|---|
+| Order status | PENDING_REVIEW, CONFIRMED, PREPARING, READY_FOR_PICKUP, COLLECTED, REJECTED, CANCELLED, EXPIRED | stored | staff actions, the customer's own cancellation, the expiry job |
+| Payment status | UNPAID, PARTIAL, PAID (per currency, one currency per order) | the ledger | recorded payments (staff), verified provider events, verified manual receipts |
+| Fulfilment status | NOT_STARTED, PREPARING, READY_FOR_PICKUP, READY_FOR_DISPATCH, OUT_FOR_DELIVERY, PICKED_UP, DELIVERED, CANCELLED | status + `dispatchedAt` + the fulfilment method | never written on its own |
+
+Delivery-only steps (an order with a delivery snapshot):
+* **Dispatch** (`READY` and not yet sent): allowed only when the order is PAID, or when the customer chose cash on delivery (`payment_required` otherwise). Records `OUT_FOR_DELIVERY` in the history.
+* **Delivery failed** (only while out for delivery, a reason is required): clears the dispatch; the order is back at the store, ready to be sent again or cancelled. Nothing is refunded or released by this step.
+* **Mark delivered** (`collect`): refused until the order was sent out (`A delivery order is marked delivered only after it was sent out`) and until every currency is PAID. Cash on delivery is therefore recorded by staff (as `CASH_ON_DELIVERY`) before delivery is marked.
+* A delivery order has no pickup deadline, so the expiry job never expires it; staff cancel it with a reason. Cancelling is possible while it is out for delivery (the goods are with the driver): that is allowed by the model and is a business decision to confirm.
+
+What each guard protects: an order never leaves unpaid unless the customer chose to pay the driver; payment and fulfilment never overwrite each other; a payment recorded after the order ended stays on the ledger and is flagged for staff.
+
 ## Payments and the ledger (ADR 0001)
-Payment is a **financial record, distinct from reservation status**. `Payment` (immutable): reservation, amount **and currency**, method (`CASH_AT_PICKUP` only), received/recorded time,
+Payment is a **financial record, distinct from reservation status**. `Payment` (immutable): reservation, amount **and currency**, method (`CASH_AT_PICKUP`, `CASH_ON_DELIVERY`, `STRIPE_CHECKOUT`, `MONCASH`, `NATCASH`), received/recorded time,
 recorded-by user id, reference, note.
 * A payment settles **only its own currency's** balance; `balances()` = total / paid / due per currency; `paymentStatus` = PAID only if every currency is settled, PARTIAL if any
   amount was paid, else UNPAID. A huge USD payment never settles HTG (tested).
 * Every money movement writes a `LedgerEntry` (signed amount, own currency): `PAYMENT_RECEIVED` (+), `PAYMENT_REVERSAL` (− of exactly one earlier entry, reason), `ADJUSTMENT` (±, reason).
   Entries are append-only (**database trigger**), carry actor, timestamp and correlation id. The paid amount cached on `reservation_totals` is **derived** and reconcilable:
   `PaymentService.reconcile` compares cache vs ledger per currency (a drift is detected in tests).
-* Payments are recorded only while READY_FOR_PICKUP. **Reversal and adjustment are also limited to READY_FOR_PICKUP** (conservative; policy undecided).
+* Cash payments (at pickup or on delivery) are recorded by staff only while READY_FOR_PICKUP. **Reversal and adjustment are also limited to READY_FOR_PICKUP** (conservative; policy undecided). Card payments are posted only from a verified provider event and are open from the moment of ordering for a customer who chose to pay online; MonCash and NatCash are posted only when staff confirm a verified receipt.
 * **Overpayment** is refused (D3, approved): a payment above the remaining balance of its currency is `overpayment_not_allowed`. (Older ledgers may still contain an overpayment made before the rule; the due amount floors at 0 and the amount is preserved.)
 * **Expiry (D6, approved):** a READY reservation has a pickup deadline = ready time + the store's hold days (default 3), fixed when it became ready; 24 h before it the customer is reminded; after it the system expires the reservation (stock released, customer told, payments stay on the ledger).
 * **Customer cancellation (D7, approved):** the customer may cancel while PENDING_REVIEW or CONFIRMED, with a reason; after ready the store handles it.

@@ -150,3 +150,16 @@ The script is repeatable and does not alter the source. Result of the last run (
 
 ## 11. Not verified / decisions needed
 Hosted Supabase backup/PITR configuration and restore time · real R2 recovery · an alerting system (none deployed; rules above are untested expressions) · a frontend error-monitoring vendor · owner approval of RPO/RTO · who is on call.
+
+## 12. Optional tuning variables (defaults shown; each has a safe default, none is required)
+| Variable | Default | Effect |
+|---|---|---|
+| `ANA_RESERVATION_PENDING_TTL` | `PT48H` | An order the store has not reviewed releases its held stock after this long. |
+| `ANA_RESERVATION_GUEST_MAX_UNITS` | `5` | Most units of one product a customer WITHOUT an account may order (per line and per product). Quantity pricing starts at a product's own minimum, so a guest cannot reach a wholesale tier above this number: see "Decisions needed" below. |
+| `ANA_RESERVATION_GUEST_MAX_PENDING` | `2` | Open pending orders from one phone number without an account. |
+| `ANA_MANUAL_PAYMENT_MAX_RECEIPT_BYTES` | `5242880` (5 MiB) | Largest MonCash / NatCash receipt file accepted. |
+
+## 13. Decisions needed from the owner (found while auditing, none invented)
+* **Wholesale for guests.** With the default guest limit (5 units per product), someone without an account can never reach a wholesale tier whose minimum is above 5 (for example "12 or more"). The storefront already says "without an account, the quantity per product is limited". Decide: raise the guest limit, require an account for wholesale on purpose (then say so on the wholesale page), or both.
+* **Rate limits are per client address** (`ana.rate-limit`, for example 10 order submissions per 10 minutes, 60 searches per minute). Many customers on one mobile operator can share one public address; set the limits for your real traffic, and set `ANA_BEHIND_PROXY` and the trusted proxy list correctly so the address seen is the customer's.
+* **Cancelling an order that is out for delivery** is allowed by the model (the goods are with the driver). Decide whether staff may do this, and what happens to the goods.

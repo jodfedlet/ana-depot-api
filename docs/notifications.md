@@ -63,7 +63,7 @@ Each event is emitted from exactly one backend operation, inside its transaction
 * **Throttle** (`ANA_MAIL_PER_RECIPIENT_PER_HOUR`) now holds back only what a PUBLIC action can cause (reservation submitted, checkout failed/expired). A decision by the store or a verified provider event is never dropped by it.
 * New messages: `RESERVATION_EXPIRING` (reminder `ANA_RESERVATION_REMINDER_LEAD` before the pickup deadline, D6) and `RESERVATION_CANCELLED_BY_CUSTOMER` (confirmation of the customer's own cancellation, D7). Twelve message types x fr + ht.
 
-**Delivery (2026-12):** `RESERVATION_OUT_FOR_DELIVERY` is queued when staff send a delivery order out. Ready, handed-over and related messages are worded for delivery or pickup according to the order.
+**Delivery (2026-12):** `RESERVATION_OUT_FOR_DELIVERY` is queued when staff send a delivery order out, and `RESERVATION_DELIVERY_FAILED` when staff record that an attempt failed (the order is back at the store; the message says so, says the payment is unchanged and asks the customer to contact the store with the reference; the staff's reason is never in it). Each dispatch and each failed attempt is its own message (the history position is part of the dedupe key, a retried request never duplicates), and a message is not sent once the order was meanwhile cancelled or delivered. Ready, handed-over and related messages are worded for delivery or pickup according to the order.
 
 ## 3. Template catalog
 Ten events x two languages. HTML and plain text are rendered from the same view in `templates/email/`:

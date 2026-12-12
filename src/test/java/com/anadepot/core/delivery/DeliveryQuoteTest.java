@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.anadepot.core.delivery.model.CoverageArea;
 import com.anadepot.core.delivery.model.DeliveryAddress;
+import com.anadepot.core.delivery.model.HaitiPlace;
 import com.anadepot.core.delivery.model.DeliveryQuote;
 import com.anadepot.core.delivery.model.DeliveryZone;
 import com.anadepot.core.delivery.model.HaitiDepartment;
@@ -33,7 +34,7 @@ class DeliveryQuoteTest {
 	}
 
 	private static DeliveryAddress at(String commune, String locality) {
-		return new DeliveryAddress(HaitiDepartment.OUEST, commune, locality, "Rue 1", null);
+		return DeliveryAddress.inHaiti(new HaitiPlace(HaitiDepartment.OUEST, null, "Ouest", null, commune, null, null), locality, "Rue 1", null, null, null);
 	}
 
 	@Test
@@ -43,7 +44,7 @@ class DeliveryQuoteTest {
 		assertThat(DeliveryQuote.resolve(true, zones, at("petion ville", "QUARTIER  TEST"), ORDER).zone().name()).isEqualTo("Quarter");
 		assertThat(DeliveryQuote.resolve(true, zones, at("PÉTION-VILLE", "elsewhere"), ORDER).zone().name()).isEqualTo("Commune");
 		assertThat(DeliveryQuote.resolve(true, zones, at("Another", null), ORDER).zone().name()).isEqualTo("Department");
-		assertThat(DeliveryQuote.resolve(true, zones, new DeliveryAddress(HaitiDepartment.NORD, "Petion Ville", null, null, null), ORDER).status()).isEqualTo(DeliveryQuote.Status.OUTSIDE_AREA);
+		assertThat(DeliveryQuote.resolve(true, zones, DeliveryAddress.inHaiti(new HaitiPlace(HaitiDepartment.NORD, null, "Nord", null, "Petion Ville", null, null), null, null, null, null, null), ORDER).status()).isEqualTo(DeliveryQuote.Status.OUTSIDE_AREA);
 	}
 
 	@Test

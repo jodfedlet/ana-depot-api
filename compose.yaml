@@ -1,15 +1,63 @@
-# Local development database only (profile `local`). Credentials come from the environment (see README); nothing is hardcoded.
-# The variable names are the ones Spring Boot reads, so the same shell/.env feeds both the database and the application.
 services:
-  postgres:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: ana_depot
-      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:-ana_depot}
-      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?set SPRING_DATASOURCE_PASSWORD in your shell or .env}
+  # API Service - Production Ready
+
+
+  # PostgreSQL Database
+  ana-depo-db:
+    image: postgres:16-alpine
+    container_name: ana-depo-db
+    restart: unless-stopped
     ports:
-      - "127.0.0.1:5432:5432"
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ana-depo
+      POSTGRES_PASSWORD: ana-depo
+      POSTGRES_DB: ana-depodb
+      POSTGRES_INITDB_ARGS: >
+        -c shared_buffers=256MB
+        -c effective_cache_size=1GB
     volumes:
-      - ana_depot_pg:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - ana-depo-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ana-depo -d ana-depodb" ]
+      interval: 10s
+      retries: 5
+      timeout: 5s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # PgAdmin - Database Management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: devops@revosso.com
+      PGADMIN_DEFAULT_PASSWORD: ana-depo
+    ports:
+      - "5050:80"
+    depends_on:
+      ana-depo-db:
+        condition: service_healthy
+    networks:
+      - ana-depo-network
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  ana-depo-network:
+    driver: bridge
+
 volumes:
-  ana_depot_pg:
+  pgdata:
+  pgadmin_data:

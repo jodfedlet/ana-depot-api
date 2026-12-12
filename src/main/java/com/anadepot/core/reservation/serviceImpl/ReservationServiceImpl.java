@@ -128,8 +128,7 @@ public class ReservationServiceImpl implements ReservationService {
 			parts.add(cmd.paymentMethod());
 		}
 		if (cmd.delivery() != null) {
-			var a = cmd.delivery().address();   // field by field: the record's toString is redacted
-			parts.add(a.department() + "|" + a.commune() + "|" + a.locality() + "|" + a.street() + "|" + a.directions() + "|" + cmd.delivery().expectedFee());
+			parts.add(cmd.delivery().address().fingerprint() + "|" + cmd.delivery().expectedFee());   // field by field: the record's toString is redacted
 		}
 		return Fingerprint.of(parts.toArray());
 	}
@@ -434,6 +433,7 @@ public class ReservationServiceImpl implements ReservationService {
 			case "reservation.expired" -> NotificationType.RESERVATION_EXPIRED;
 			case "reservation.cancelled_by_customer" -> NotificationType.RESERVATION_CANCELLED_BY_CUSTOMER;
 			case "reservation.out_for_delivery" -> NotificationType.RESERVATION_OUT_FOR_DELIVERY;
+			case "reservation.delivery_failed" -> NotificationType.RESERVATION_DELIVERY_FAILED;
 			default -> null;
 		};
 	}
@@ -452,7 +452,7 @@ public class ReservationServiceImpl implements ReservationService {
 		var notification = r.fulfillmentMethod() == FulfillmentMethod.DELIVERY && eventType.equals("reservation.ready_for_pickup") ? null : notificationOf(eventType);
 		if (notification != null) {
 			var request = NotificationRequest.reservation(notification, r.id(), r.locale(), r.contact().email());
-			if (notification == NotificationType.RESERVATION_OUT_FOR_DELIVERY) {   // an order sent out a second time (after a failed delivery) is announced again
+			if (notification == NotificationType.RESERVATION_OUT_FOR_DELIVERY || notification == NotificationType.RESERVATION_DELIVERY_FAILED) {   // each dispatch and each failed attempt is announced (the history position keeps repeats distinct, a retried request never duplicates)
 				request = new NotificationRequest(request.type(), request.reservationId(), null, null, request.locale(), request.recipientEmail(), request.dedupeKey() + ":" + r.history().size(), null);
 			}
 			notifications.record(request);

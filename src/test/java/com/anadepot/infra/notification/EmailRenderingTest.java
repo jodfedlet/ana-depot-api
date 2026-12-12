@@ -96,6 +96,20 @@ class EmailRenderingTest {
 	}
 
 	@Test
+	void aFailedDeliveryMessageIsClearInEveryLanguage_neverShowsAnUnresolvedKey_andCarriesNoStaffReason() {
+		var expected = java.util.Map.of("fr", "livraison non effectuée", "ht", "livrezon an pa reyisi", "en", "delivery not completed");
+		for (var locale : List.of("fr", "ht", "en")) {
+			var v = view(locale, "Marie", "Chaussure");
+			var r = renderer.render(NotificationType.RESERVATION_DELIVERY_FAILED, v);
+			assertThat(r.subject()).as(locale + " subject").contains(expected.get(locale)).doesNotContain("??", "email.");
+			assertThat(r.html()).as(locale + " html").contains(v.reference()).doesNotContain("??email.");
+			assertThat(r.text()).as(locale + " text").contains(v.reference()).doesNotContain("??email.");
+		}
+		// the staff's own words (the reason typed when the attempt failed) are not part of any message: the view has no field that could carry them
+		assertThat(NotificationType.RESERVATION_DELIVERY_FAILED.important()).as("a failed delivery must not be missed or throttled").isTrue();
+	}
+
+	@Test
 	void theTrackingButtonAppearsOnlyWithAConfiguredAddress() {
 		var base = view("fr", "Marie", "Chaussure");
 		var noLink = new EmailView(base.locale(), base.reference(), base.firstName(), base.createdOn(), base.lines(), base.totals(), base.balances(), base.pickup(), null, base.reasonKey(), base.payments(),

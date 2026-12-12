@@ -29,9 +29,13 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 	public record Fulfillment(String method, String status, Delivery delivery) {
 	}
 
-	/** The delivery promised when the order was placed. {@code dispatchedAt}: set while the order is out for delivery and after it was delivered. */
+	/**
+	 * The delivery promised when the order was placed. {@code dispatchedAt}: set while the order is out for delivery and after it was delivered. {@code address} is the full
+	 * structured address; {@code department} (Haitian department enum name, null outside Haiti), {@code commune} (or the city outside Haiti), {@code locality}, {@code street} and
+	 * {@code directions} are kept for clients written before it.
+	 */
 	public record Delivery(String zoneName, String currency, String fee, String department, String commune, String locality, String street, String directions, Integer minDays,
-			Integer maxDays, Instant dispatchedAt) {
+			Integer maxDays, Instant dispatchedAt, DeliveryAddressView address) {
 
 		/** Personal data: never printed. */
 		@Override
@@ -105,8 +109,8 @@ public record CustomerReservationView(UUID id, String reference, String status, 
 
 	private static Fulfillment fulfillment(Reservation r) {
 		var d = r.delivery();
-		var delivery = d == null ? null : new Delivery(d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department().name(), d.address().commune(),
-				d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt());
+		var delivery = d == null ? null : new Delivery(d.zoneName(), d.fee().currency().name(), d.fee().amount().toPlainString(), d.address().department() == null ? null : d.address().department().name(),
+				d.address().commune(), d.address().locality(), d.address().street(), d.address().directions(), d.minDays(), d.maxDays(), r.dispatchedAt(), DeliveryAddressView.of(d.address()));
 		return new Fulfillment(r.fulfillmentMethod().name(), r.fulfillmentStatus().name(), delivery);
 	}
 

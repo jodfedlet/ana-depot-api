@@ -75,6 +75,7 @@ class EmailRenderer {
 			case RESERVATION_READY_FOR_PICKUP -> "ready";
 			case RESERVATION_COLLECTED -> "collected";
 			case RESERVATION_OUT_FOR_DELIVERY -> "outForDelivery";
+			case RESERVATION_DELIVERY_FAILED -> "deliveryFailed";
 			case RESERVATION_CANCELLED -> "cancelled";
 			case RESERVATION_EXPIRED -> "expired";
 			case RESERVATION_EXPIRING -> "expiring";

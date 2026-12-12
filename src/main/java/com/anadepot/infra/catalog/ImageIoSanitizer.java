@@ -21,7 +21,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.springframework.stereotype.Component;
 
 /**
- * Decodes a JPEG or PNG product photo, rejects absurd dimensions, scales the long edge down, and writes a new JPEG. The writer is given no metadata, so EXIF, GPS and camera fields
+ * Decodes a JPEG, PNG or WebP product photo (WebP through the TwelveMonkeys reader), rejects absurd dimensions, scales the long edge down, and writes a new JPEG. The writer is given no metadata, so EXIF, GPS and camera fields
  * from the upload are dropped.
  *
  * SEC-002 (decompression bombs): a small file can declare a huge raster (a 1 MB PNG of 20 000 x 20 000 pixels needs 1.6 GB decoded; with {@code -XX:+ExitOnOutOfMemoryError}
@@ -37,14 +37,17 @@ public class ImageIoSanitizer implements ImageSanitizer {
 	static final int MAX_STORED_EDGE = 1_600;
 	static final int MAX_CONCURRENT_DECODES = 2;
 	static final String BUSY = "image_processing_busy";
-	/** Formats the upload step accepts AND the JDK can decode. Anything else (GIF, BMP, TIFF, ... even when renamed) is malformed. */
-	private static final Set<String> FORMATS = Set.of("jpeg", "png");
+	/** Formats the upload step accepts AND a registered reader can decode. Anything else (GIF, BMP, TIFF, ... even when renamed) is malformed. */
+	private static final Set<String> FORMATS = Set.of("jpeg", "png", "webp");
 	private static final Semaphore DECODES = new Semaphore(MAX_CONCURRENT_DECODES, true);
 
 	private final ObjectStorage storage;
 
 	public ImageIoSanitizer(ObjectStorage storage) {
 		this.storage = storage;
+		// The WebP reader is a service-registry plugin. In the packaged (nested-jar) application ImageIO only sees plugins of the class loader that scans, so
+		// scan here, on the application's class loader, instead of relying on whichever thread touches ImageIO first. Idempotent.
+		ImageIO.scanForPlugins();
 	}
 
 	@Override

@@ -60,6 +60,52 @@ class ImageIoSanitizerTest {
 		assertThat(new ImageIoSanitizer(store).sanitize("staging/wide.png", "product-images/p/w.jpg", 5_000_000).problem()).isEqualTo("upload_dimensions");
 	}
 
+	// Regression (2026-12-12): the upload contract accepts image/webp, but the JDK has no WebP reader, so every WebP upload was rejected at completion as
+	// upload_malformed after a successful PUT. A 24 x 16 lossy (VP8) and lossless (VP8L) file made with libwebp: both become a clean JPEG of the same size.
+	@Test
+	void aWebpPhotoLossyOrLosslessIsDecodedAndStoredAsJpeg() throws Exception {
+		var lossy = java.util.Base64.getDecoder().decode(
+				"UklGRnYAAABXRUJQVlA4IGoAAACwAwCdASoYABAAPm0uk0WkIqGYBABABsS2AE6ZQjubyUAwguLtAAD+/GtPC42BkoVPbwjea0NH/wWWS5Wqp2jZbbvuid/l/45uSkS6NfQl/zXYPp/wj8vkArpEBYfe9Jtlf0HfjK9v7yAA");
+		var lossless = java.util.Base64.getDecoder().decode("UklGRjoAAABXRUJQVlA4TC0AAAAvF8ADAAmAIAb8D5uI6H9qARCE/20TEf1PgUjbpg7u3/Hg4SgMXkwAVQ/UfwIA");
+		for (var webp : java.util.List.of(lossy, lossless)) {
+			var store = new MemoryStore();
+			store.put("staging/a.webp", webp, "image/webp");
+			var result = new ImageIoSanitizer(store).sanitize("staging/a.webp", "product-images/p/a.jpg", 5_000_000);
+			assertThat(result.problem()).isNull();
+			assertThat(result.contentType()).isEqualTo("image/jpeg");
+			var stored = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(store.read("product-images/p/a.jpg").orElseThrow()));
+			assertThat(stored.getWidth()).isEqualTo(24);
+			assertThat(stored.getHeight()).isEqualTo(16);
+		}
+	}
+
+	// SEC-002 holds for WebP too: a lossless header declaring 16 000 x 16 000 pixels, followed by no image data, is refused from the header alone.
+	@Test
+	void aWebpDecompressionBombIsRefusedFromItsHeader() throws Exception {
+		int bits = (16_000 - 1) | ((16_000 - 1) << 14);           // VP8L: 14-bit width-1, 14-bit height-1, no alpha, version 0
+		var vp8l = new byte[64];                                   // the header, then zeros: no image data worth decoding
+		vp8l[0] = 0x2f;
+		vp8l[1] = (byte) bits;
+		vp8l[2] = (byte) (bits >>> 8);
+		vp8l[3] = (byte) (bits >>> 16);
+		vp8l[4] = (byte) (bits >>> 24);
+		var out = new ByteArrayOutputStream();
+		out.writeBytes("RIFF".getBytes(StandardCharsets.US_ASCII));
+		out.writeBytes(le32(4 + 8 + vp8l.length));
+		out.writeBytes("WEBPVP8L".getBytes(StandardCharsets.US_ASCII));
+		out.writeBytes(le32(vp8l.length));
+		out.writeBytes(vp8l);
+		var store = new MemoryStore();
+		store.put("staging/bomb.webp", out.toByteArray(), "image/webp");
+		var result = new ImageIoSanitizer(store).sanitize("staging/bomb.webp", "product-images/p/bomb.jpg", 5_000_000);
+		assertThat(result.problem()).isEqualTo("upload_dimensions");
+		assertThat(store.read("product-images/p/bomb.jpg")).isEmpty();
+	}
+
+	private static byte[] le32(int v) {
+		return new byte[] { (byte) v, (byte) (v >>> 8), (byte) (v >>> 16), (byte) (v >>> 24) };
+	}
+
 	@Test
 	void aLargeLegitimatePhotoIsStillAcceptedAndStoredAtMostAtTheStoredEdge() throws Exception {
 		var photo = new BufferedImage(4_000, 3_000, BufferedImage.TYPE_INT_RGB);

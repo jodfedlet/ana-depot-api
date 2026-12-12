@@ -11,5 +11,5 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "ana.reservation")
 public record ReservationPolicyProperties(@DefaultValue("3") int defaultHoldDays, @DefaultValue("24h") Duration reminderLead, @DefaultValue("5m") Duration expiryInterval,
 		@DefaultValue("true") boolean expiryEnabled, @DefaultValue("48h") Duration pendingReviewTtl, @DefaultValue("5") int guestMaxUnits,
-		@DefaultValue("2") int guestMaxPending) {
+		@DefaultValue("2") int guestMaxPending, @DefaultValue("100") int customerMaxUnits, @DefaultValue("5") int customerMaxPending, @DefaultValue("1000") int maxUnitsPerOrder) {
 }

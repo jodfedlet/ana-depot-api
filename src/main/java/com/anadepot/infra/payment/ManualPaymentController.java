@@ -55,16 +55,18 @@ class ManualPaymentController {
 	}
 
 	private final ManualPaymentService manual;
+	private final com.anadepot.infra.ratelimit.ReferenceAttemptGuard referenceGuard;
 
-	ManualPaymentController(ManualPaymentService manual) {
+	ManualPaymentController(ManualPaymentService manual, com.anadepot.infra.ratelimit.ReferenceAttemptGuard referenceGuard) {
 		this.manual = manual;
+		this.referenceGuard = referenceGuard;
 	}
 
 	/** The state of the caller's MonCash / NatCash payment; {@code payment} is null for a reservation-only order. */
 	@PostMapping("/api/v1/reservations/{reference}/manual-payment/status")
 	Response status(@PathVariable String reference, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
 		var access = access(reference, body == null ? null : body.phone(), authentication);
-		var found = manual.view(access);
+		var found = guarded(access, manual::view);
 		if (found.isEmpty()) {
 			return new Response(reference, null, null);
 		}
@@ -73,19 +75,24 @@ class ManualPaymentController {
 
 	@PostMapping(path = "/api/v1/reservations/{reference}/manual-payment/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	ResponseEntity<Response> submit(@PathVariable String reference, @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestPart(value = "file", required = false) MultipartFile file,
-			@RequestParam(value = "phone", required = false) String phone, Authentication authentication) throws IOException {
+			@RequestParam(value = "phone", required = false) String phone, Authentication authentication, jakarta.servlet.http.HttpServletRequest request) throws IOException {
+		// SEC-015: the phone is half of the ownership proof; in a query string it would end up in proxy, CDN and access logs. Only the form field is accepted.
+		if (phoneInQuery(request.getQueryString())) {
+			throw new FieldValidationException(List.of(new FieldIssue("phone", "not_allowed_in_query")));
+		}
 		var access = access(reference, phone, authentication);
 		if (file == null || file.isEmpty()) {
 			throw new FieldValidationException(List.of(new FieldIssue("file", "required")));
 		}
-		var view = manual.submitReceipt(access, new ReceiptUpload(file.getBytes(), file.getContentType()), key);
+		var upload = new ReceiptUpload(file.getBytes(), file.getContentType());
+		var view = guarded(access, a -> manual.submitReceipt(a, upload, key));
 		return ResponseEntity.status(HttpStatus.CREATED).body(response(view));
 	}
 
 	/** POST so the phone number never appears in a URL. The owner previews their own receipt; the response is never cached. */
 	@PostMapping("/api/v1/reservations/{reference}/manual-payment/receipts/{receiptId}/content")
 	ResponseEntity<byte[]> content(@PathVariable String reference, @PathVariable UUID receiptId, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
-		var content = manual.receipt(access(reference, body == null ? null : body.phone(), authentication), receiptId);
+		var content = guarded(access(reference, body == null ? null : body.phone(), authentication), a -> manual.receipt(a, receiptId));
 		return ReceiptResponses.of(content);
 	}
 
@@ -109,6 +116,24 @@ class ManualPaymentController {
 	private static HistoryView history(ManualPaymentEvent e) {
 		boolean customerReason = e.type() == ManualPaymentEventType.REJECTED || e.type() == ManualPaymentEventType.RESUBMISSION_REQUESTED;
 		return new HistoryView(e.type().name(), e.to().name(), customerReason ? e.reason() : null, e.at());
+	}
+
+	/** SEC-003 / SEC-005: every phone proof on this endpoint goes through the shared per-reference failed-attempt throttle. */
+	private <T> T guarded(ReservationAccess access, java.util.function.Function<ReservationAccess, T> action) {
+		return referenceGuard.attempt(access.reference(), access.userId(), access.phone(), phone -> action.apply(new ReservationAccess(access.reference(), phone, access.userId())));
+	}
+
+	static boolean phoneInQuery(String query) {
+		if (query == null || query.isBlank()) {
+			return false;
+		}
+		for (var pair : query.split("&")) {
+			var name = java.net.URLDecoder.decode(pair.split("=", 2)[0], java.nio.charset.StandardCharsets.UTF_8).strip();
+			if (name.equalsIgnoreCase("phone")) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static ReservationAccess access(String reference, String phone, Authentication authentication) {

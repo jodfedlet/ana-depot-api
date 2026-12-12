@@ -45,6 +45,81 @@ class ImageIoSanitizerTest {
 		assertThat(sanitizer.sanitize("missing.jpg", 5_000_000).problem()).isEqualTo("upload_missing");
 	}
 
+	// SEC-002 regression: a 20000x20000 PNG of a few hundred bytes used to be decoded in full (1.6 GB of pixels) and stopped the JVM.
+	@Test
+	void aDecompressionBombIsRefusedFromItsHeaderWithoutBeingDecoded() throws Exception {
+		var bomb = pngHeaderOnly(20_000, 20_000);
+		assertThat(bomb.length).isLessThan(1_000);
+		var store = new MemoryStore();
+		store.put("staging/bomb.png", bomb, "image/png");
+		var result = new ImageIoSanitizer(store).sanitize("staging/bomb.png", "product-images/p/out.jpg", 5_000_000);
+		assertThat(result.problem()).isEqualTo("upload_dimensions");
+		assertThat(store.read("product-images/p/out.jpg")).isEmpty();
+		// one edge within bounds but too many pixels overall
+		store.put("staging/wide.png", pngHeaderOnly(7_999, 7_999), "image/png");
+		assertThat(new ImageIoSanitizer(store).sanitize("staging/wide.png", "product-images/p/w.jpg", 5_000_000).problem()).isEqualTo("upload_dimensions");
+	}
+
+	@Test
+	void aLargeLegitimatePhotoIsStillAcceptedAndStoredAtMostAtTheStoredEdge() throws Exception {
+		var photo = new BufferedImage(4_000, 3_000, BufferedImage.TYPE_INT_RGB);
+		var store = new MemoryStore();
+		store.put("staging/photo.jpg", ImageIoSanitizer.writeJpeg(photo), "image/jpeg");
+		var result = new ImageIoSanitizer(store).sanitize("staging/photo.jpg", "product-images/p/photo.jpg", 20_000_000);
+		assertThat(result.ok()).isTrue();
+		var stored = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(store.read("product-images/p/photo.jpg").orElseThrow()));
+		assertThat(Math.max(stored.getWidth(), stored.getHeight())).isLessThanOrEqualTo(ImageIoSanitizer.MAX_STORED_EDGE);
+		assertThat(Math.max(stored.getWidth(), stored.getHeight())).isGreaterThan(ImageIoSanitizer.MAX_STORED_EDGE / 2);
+	}
+
+	@Test
+	void onlyJpegAndPngAreDecoded() throws Exception {
+		var out = new ByteArrayOutputStream();
+		javax.imageio.ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "gif", out);
+		var store = new MemoryStore();
+		store.put("staging/a.gif", out.toByteArray(), "image/jpeg");   // the declared type is the client's claim, never trusted
+		assertThat(new ImageIoSanitizer(store).sanitize("staging/a.gif", "product-images/p/a.jpg", 5_000_000).problem()).isEqualTo("upload_malformed");
+	}
+
+	// SEC-006 regression: the published object is a NEW key written by the server; the uploaded (client-writable) key is left untouched by sanitize.
+	@Test
+	void theCleanImageIsWrittenToTheTargetKeyNotOverTheUploadedObject() throws Exception {
+		var store = new MemoryStore();
+		var upload = ImageIoSanitizer.writeJpeg(new BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB));
+		store.put("staging/u.jpg", upload, "image/jpeg");
+		assertThat(new ImageIoSanitizer(store).sanitize("staging/u.jpg", "product-images/p/final.jpg", 5_000_000).ok()).isTrue();
+		assertThat(store.read("product-images/p/final.jpg")).isPresent();
+		assertThat(store.read("staging/u.jpg")).contains(upload);
+		assertThat(new ImageIoSanitizer(store).sanitize("staging/u.jpg", "../escape.jpg", 5_000_000).problem()).isEqualTo("upload_path_invalid");
+	}
+
+	/** A PNG whose IHDR claims {@code width x height} (1-bit grey), followed by a tiny IDAT and IEND: what a decompression bomb looks like from the outside. */
+	private static byte[] pngHeaderOnly(int width, int height) throws Exception {
+		var out = new ByteArrayOutputStream();
+		out.write(new byte[] { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' });
+		var ihdr = java.nio.ByteBuffer.allocate(13).putInt(width).putInt(height).put((byte) 1).put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0).array();
+		chunk(out, "IHDR", ihdr);
+		var deflater = new java.util.zip.Deflater(9);
+		deflater.setInput(new byte[64 * 1024]);
+		deflater.finish();
+		var buf = new byte[4096];
+		int n = deflater.deflate(buf);
+		chunk(out, "IDAT", Arrays.copyOf(buf, n));
+		chunk(out, "IEND", new byte[0]);
+		return out.toByteArray();
+	}
+
+	private static void chunk(ByteArrayOutputStream out, String type, byte[] data) throws Exception {
+		var t = type.getBytes(StandardCharsets.US_ASCII);
+		out.write(java.nio.ByteBuffer.allocate(4).putInt(data.length).array());
+		out.write(t);
+		out.write(data);
+		var crc = new java.util.zip.CRC32();
+		crc.update(t);
+		crc.update(data);
+		out.write(java.nio.ByteBuffer.allocate(4).putInt((int) crc.getValue()).array());
+	}
+
 	private static byte[] withApp1(byte[] jpeg, String text) throws Exception {
 		var payload = text.getBytes(StandardCharsets.ISO_8859_1);
 		int length = payload.length + 2;

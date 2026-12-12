@@ -353,6 +353,34 @@ class ReservationRepositoryAdapter implements ReservationRepository {
 	}
 
 	@Override
+	public java.util.Map<com.anadepot.core.reservation.model.ItemKey, Integer> pendingGuestUnits(String dialCode, String normalizedPhone) {
+		return unitsByItem(jpa.pendingGuestUnits(dialCode, normalizedPhone));
+	}
+
+	@Override
+	public void lockAccountOrders(java.util.UUID authUserId) {
+		lockGuestPhone("account:" + authUserId);   // same transaction-scoped advisory lock, a key space no phone can produce
+	}
+
+	@Override
+	public int countPendingAccountReservations(java.util.UUID authUserId) {
+		return (int) jpa.countPendingAccount(authUserId);
+	}
+
+	@Override
+	public java.util.Map<com.anadepot.core.reservation.model.ItemKey, Integer> pendingAccountUnits(java.util.UUID authUserId) {
+		return unitsByItem(jpa.pendingAccountUnits(authUserId));
+	}
+
+	private static java.util.Map<com.anadepot.core.reservation.model.ItemKey, Integer> unitsByItem(java.util.List<Object[]> rows) {
+		var result = new java.util.HashMap<com.anadepot.core.reservation.model.ItemKey, Integer>();
+		for (var row : rows) {
+			result.put(new com.anadepot.core.reservation.model.ItemKey((java.util.UUID) row[0], (java.util.UUID) row[1]), ((Number) row[2]).intValue());
+		}
+		return result;
+	}
+
+	@Override
 	public java.util.List<java.util.UUID> findPendingPastReview(java.time.Instant cutoff, int limit) {
 		return jpa.pendingPastReview(cutoff, org.springframework.data.domain.PageRequest.of(0, limit));
 	}

@@ -3,6 +3,9 @@ package com.anadepot.infra.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.junit.jupiter.api.Test;
 
 class ProductionConfigGuardTest {
@@ -63,5 +66,39 @@ class ProductionConfigGuardTest {
 		assertThat(ProductionConfigGuard.roleWarnings("ana_app", "ana_app")).isEmpty();
 		assertThat(ProductionConfigGuard.roleWarnings("ana_app", "ana_migrator")).singleElement().asString()
 				.contains("OWN the tables", "BYPASSRLS").doesNotContain("ana_app", "ana_migrator");   // names a rule, never a credential or role name
+	}
+
+	// SEC-004: the proxy posture must be explicit and every trusted entry must be a real, bounded address.
+	@Test
+	void behindProxyMustBeTrueOrFalseWhenSet() {
+		var none = new AnaProperties.RateLimit(true, List.of(), null, null, null, false, null);
+		assertThat(ProductionConfigGuard.proxyProblems(null, none)).as("unset: logged as an error at start-up, not fatal").isEmpty();
+		assertThat(ProductionConfigGuard.proxyProblems("yes", none)).singleElement().asString().contains("ANA_BEHIND_PROXY");
+		assertThat(ProductionConfigGuard.proxyProblems("false", none)).isEmpty();
+		assertThat(ProductionConfigGuard.proxyProblems(" TRUE ", new AnaProperties.RateLimit(true, List.of("10.0.0.0/8", "2001:db8::1"), null, null, null, true, null))).isEmpty();
+	}
+
+	@Test
+	void aMalformedOrCatchAllTrustedProxyIsRefusedWithoutEchoingIt() {
+		var bad = ProductionConfigGuard.proxyProblems("true", new AnaProperties.RateLimit(true, List.of("not-an-ip"), null, null, null, true, null));
+		assertThat(bad).singleElement().asString().contains("ANA_RATE_LIMIT_TRUSTED_PROXIES").doesNotContain("not-an-ip");
+		assertThat(ProductionConfigGuard.proxyProblems("true", new AnaProperties.RateLimit(true, List.of("0.0.0.0/0"), null, null, null, true, null))).singleElement().asString().contains("/0");
+		assertThat(ProductionConfigGuard.proxyProblems("true", new AnaProperties.RateLimit(true, List.of("::/0"), null, null, null, true, null))).singleElement().asString().contains("/0");
+	}
+
+	@Test
+	void aBehindProxyDeploymentWithNoTrustedProxyIsStillRefused() {
+		assertThat(ProductionConfigGuard.problems("jdbc:postgresql://h/db", "a", "b",
+				new AnaProperties(null, null, new AnaProperties.RateLimit(true, List.of(" ", ""), null, null, null, true, null), new AnaProperties.Security(null, "https://x/auth/v1", null, "authenticated"), null, null, null)))
+				.anySatisfy(p -> assertThat(p).contains("ANA_RATE_LIMIT_TRUSTED_PROXIES"));
+	}
+
+	@Test
+	void theTrustedProxyEnvironmentValueBindsToACleanList() {
+		// application.yaml: trusted-proxies: ${ANA_RATE_LIMIT_TRUSTED_PROXIES:} — before SEC-004 the list was hard-coded to [] and this variable was ignored.
+		var binder = new Binder(new MapConfigurationPropertySource(Map.of("ana.rate-limit.trusted-proxies", " 10.0.0.1, 10.1.0.0/16 ,")));
+		assertThat(binder.bind("ana.rate-limit", AnaProperties.RateLimit.class).get().trustedProxies()).containsExactly("10.0.0.1", "10.1.0.0/16");
+		var empty = new Binder(new MapConfigurationPropertySource(Map.of("ana.rate-limit.trusted-proxies", "", "ana.rate-limit.enabled", "true")));
+		assertThat(empty.bind("ana.rate-limit", AnaProperties.RateLimit.class).get().trustedProxies()).isEmpty();
 	}
 }

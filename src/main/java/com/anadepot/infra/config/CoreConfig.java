@@ -143,7 +143,8 @@ class CoreConfig {
 			com.anadepot.core.notification.service.NotificationRecorder notifications, com.anadepot.core.reservation.service.HoldPolicy holdPolicy,
 			com.anadepot.infra.reservation.ReservationPolicyProperties reservationPolicy, com.anadepot.core.reservation.service.ReservationPaymentHook paymentHook,
 			com.anadepot.core.delivery.service.DeliveryService deliveries) {
-		var limits = new com.anadepot.core.reservation.service.ReservationLimits(reservationPolicy.guestMaxUnits(), reservationPolicy.guestMaxPending(), reservationPolicy.pendingReviewTtl());
+		var limits = new com.anadepot.core.reservation.service.ReservationLimits(reservationPolicy.guestMaxUnits(), reservationPolicy.guestMaxPending(), reservationPolicy.pendingReviewTtl(),
+				reservationPolicy.customerMaxUnits(), reservationPolicy.customerMaxPending(), reservationPolicy.maxUnitsPerOrder());
 		return new ReservationServiceImpl(reservations, inventory, catalog, customers, audit, events, metrics, idempotency, tx, clock, pickup, notifications, holdPolicy, limits, paymentHook, deliveries);
 	}
 

@@ -24,7 +24,7 @@ Accepted examples: `+509 3712 3456`, `00509-3712-3456`, `509 37123456`, `(509) 3
 
 A method is offered only when it is enabled, it has a canonical phone, private receipt storage is configured, and pickup is open. The public `GET /api/v1/store/payment-options` field `manualMethods` is that list (`MONCASH`, `NATCASH`, or empty). The reservation endpoint checks the same rule again. A hidden method cannot be selected by sending it in the body.
 
-Receipt storage is a private bucket (`ana.manual-payments.receipts-bucket` / `R2_RECEIPTS_BUCKET_NAME`) on the same R2 account as product images. It must be a different bucket. There is no public URL and no presigned link. An empty bucket name, or incomplete R2 credentials, keeps every method off (`receipt_storage_not_configured`). JPEG, PNG, WebP and PDF are accepted, up to `ana.manual-payments.max-receipt-bytes` (default 5 MiB). The declared type must match the file bytes.
+Receipt storage is a private bucket (`ana.manual-payments.receipts-bucket` / `R2_RECEIPTS_BUCKET_NAME`) on the same R2 account as product images. It must be a different bucket. Give it its own R2 token, limited to that bucket (`R2_RECEIPTS_ACCESS_KEY_ID` / `R2_RECEIPTS_SECRET_ACCESS_KEY`, both or neither): when they are empty the product-image token is reused and a warning is logged at start-up, so a leaked image token would also expose receipts. A half-set pair, or the image token's own key ID, is refused at start-up. There is no public URL and no presigned link. An empty bucket name, or incomplete R2 credentials, keeps every method off (`receipt_storage_not_configured`). JPEG, PNG, WebP and PDF are accepted, up to `ana.manual-payments.max-receipt-bytes` (default 5 MiB). The declared type must match the file bytes.
 
 ## Customer API
 

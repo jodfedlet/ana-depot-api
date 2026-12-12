@@ -114,7 +114,7 @@ class NotificationContentAssembler {
 		var base = mail.webBaseUrl() == null ? "" : mail.webBaseUrl().strip().replaceAll("/+$", "");
 		// the site has one address per page: `lang` tells it which language this message was written in
 		var trackUrl = base.isEmpty() ? null : base + "/reservations?lang=" + locale;
-		var firstName = r.contact().firstName() == null ? "" : r.contact().firstName().strip();
+		var firstName = greetingName(r.contact().firstName());
 		var view = new EmailView(locale, r.reference(), firstName, EmailFormat.date(r.createdAt(), locale), lines, totals, balances, pickup, trackUrl, reasonKey(n.type(), r), paymentList, payment,
 				attempt, cardAvailable, pickupOpen && checkout.get().cashAtPickup(), support, blankToNull(mail.termsUrl()), blankToNull(mail.privacyUrl()), mail.fromName(), r.expiresAt() == null ? null : EmailFormat.date(r.expiresAt(), locale));
 		var d = r.delivery();
@@ -226,6 +226,24 @@ class NotificationContentAssembler {
 		}
 		return java.util.Arrays.stream(d.name().split("_")).map(w -> w.charAt(0) + w.substring(1).toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.joining("-"));
 	}
+
+	/**
+	 * SEC-012: a guest's first name is unverified text that we put in a store-branded e-mail sent to an unverified address. Only a plausible name is used: letters (any script),
+	 * combining marks, spaces, apostrophes and hyphens, at most 40 characters. Anything else (a link, a domain, an address, digits, a sentence) gets the generic greeting.
+	 * Templates still escape it.
+	 */
+	static String greetingName(String raw) {
+		if (raw == null) {
+			return "";
+		}
+		var name = raw.strip().replaceAll("\\s+", " ");
+		if (name.isEmpty() || name.length() > 40 || !GREETING_NAME.matcher(name).matches()) {
+			return "";
+		}
+		return name;
+	}
+
+	private static final java.util.regex.Pattern GREETING_NAME = java.util.regex.Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M} '\u2019-]*");
 
 	private static String blankToNull(String s) {
 		return s == null || s.isBlank() ? null : s.strip();

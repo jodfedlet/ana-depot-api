@@ -36,7 +36,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			"delivery_fee_changed", "delivery_unavailable", "delivery_zone_paused", "zone_name_taken", "zone_area_taken", "zone_in_use");
 
 	/** A dependency (object storage) is down or not configured: the caller's request was fine, try again later (503). */
-	private static final Set<String> UNAVAILABLE = Set.of("storage_unavailable", "storage_not_configured");
+	private static final Set<String> UNAVAILABLE = Set.of("storage_unavailable", "storage_not_configured", "image_processing_busy");
 
 	@ExceptionHandler(NotFoundException.class)
 	ResponseEntity<ProblemDetail> notFound(NotFoundException e) {
@@ -120,8 +120,27 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(DataIntegrityViolationException.class)
 	ResponseEntity<ProblemDetail> integrity(DataIntegrityViolationException e) {
-		log.warn("Data integrity violation correlationId={}", MDC.get("correlationId"), e);
+		// SEC-014: never the exception message or stack trace here: PostgreSQL's detail quotes the conflicting values ("Key (email)=(...) already exists").
+		log.warn("Data integrity violation correlationId={} constraint={} sqlState={}", MDC.get("correlationId"), constraintName(e), sqlState(e));
 		return problem(HttpStatus.CONFLICT, "data_conflict", "The request conflicts with existing data.");
+	}
+
+	static String constraintName(Throwable e) {
+		for (var t = e; t != null; t = t.getCause()) {
+			if (t instanceof org.hibernate.exception.ConstraintViolationException c && c.getConstraintName() != null) {
+				return c.getConstraintName();
+			}
+		}
+		return "unknown";
+	}
+
+	static String sqlState(Throwable e) {
+		for (var t = e; t != null; t = t.getCause()) {
+			if (t instanceof org.hibernate.JDBCException jdbc && jdbc.getSQLState() != null) {
+				return jdbc.getSQLState();
+			}
+		}
+		return "unknown";
 	}
 
 	/**

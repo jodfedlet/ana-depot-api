@@ -45,7 +45,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -135,7 +134,7 @@ public class ReservationServiceImpl implements ReservationService {
 
 	private Reservation doSubmit(SubmitReservationCommand cmd, PaymentMethod method) {
 		var now = clock.instant();
-		enforceCurrencyAndGuestCaps(cmd);
+		enforceCurrencyAndCaps(cmd);
 		// Pickup must be available; the CURRENT settings are frozen on the reservation. A caller-supplied snapshot (tests only) wins.
 		var pickupSnapshot = cmd.delivery() != null ? null : cmd.pickupSnapshotJson() != null ? cmd.pickupSnapshotJson() : pickup.currentSnapshotJson();
 		var lines = new ArrayList<ReservationLine>();
@@ -185,38 +184,78 @@ public class ReservationServiceImpl implements ReservationService {
 		return customers.save(new Customer(UUID.randomUUID(), contact.firstName(), contact.lastName(), contact.dialCode(), phone, contact.email(), null, now));
 	}
 
-	/** One currency per reservation. Guests are capped per item and per phone; the phone lock makes the cap safe under concurrency. */
-	private void enforceCurrencyAndGuestCaps(SubmitReservationCommand cmd) {
+	/**
+	 * One currency per reservation, and the abuse caps of SEC-001 ({@link ReservationLimits}): units per order for everyone; for the submitter (a guest's phone, or a signed-in
+	 * account) the number of orders waiting for review and the units of each product held by those orders, this one included. The submitter's advisory lock is taken BEFORE
+	 * anything is counted and is held until the transaction ends, so concurrent submits of one submitter are serialised and cannot pass a cap together.
+	 */
+	private void enforceCurrencyAndCaps(SubmitReservationCommand cmd) {
 		var currencies = new HashSet<SupportedCurrency>();
+		var perItem = new TreeMap<ItemKey, Integer>();
+		int units = 0;
 		for (var line : cmd.lines()) {
 			if (line.quantity() < 1) {
 				throw new DomainRuleViolation("quantity_invalid", "Quantity must be at least 1");
 			}
 			currencies.add(line.currency());
+			perItem.merge(new ItemKey(line.productId(), line.variantId()), line.quantity(), Math::addExact);
+			units = Math.addExact(units, line.quantity());
 		}
 		if (currencies.size() != 1) {
 			throw new DomainRuleViolation("mixed_currency", "A reservation uses exactly one currency. Choose HTG or USD.");
 		}
-		if (!guest(cmd.actor())) {
+		if (units > limits.maxUnitsPerOrder()) {
+			throw new DomainRuleViolation("order_quantity_limit", "One order is limited to " + limits.maxUnitsPerOrder() + " units in total. Contact the store for a larger order.");
+		}
+		if (guest(cmd.actor())) {
+			for (var quantity : perItem.values()) {
+				if (quantity > limits.guestMaxUnitsPerItem()) {
+					throw guestQuantityLimit();
+				}
+			}
+			var contact = cmd.contact();
+			var phone = Customer.normalizePhone(contact.phone());
+			reservations.lockGuestPhone(contact.dialCode() + ":" + phone);
+			if (reservations.countPendingGuestReservations(contact.dialCode(), phone) >= limits.guestMaxPending()) {
+				throw new DomainRuleViolation("guest_pending_limit", "This phone number already has the maximum number of reservations waiting for the store.");
+			}
+			if (exceedsHeld(perItem, reservations.pendingGuestUnits(contact.dialCode(), phone), limits.guestMaxUnitsPerItem())) {
+				throw guestQuantityLimit();
+			}
 			return;
 		}
-		var perItem = new HashMap<String, Integer>();
-		for (var line : cmd.lines()) {
-			if (line.quantity() > limits.guestMaxUnitsPerItem()) {
-				throw new DomainRuleViolation("guest_quantity_limit", "A guest reservation is limited to " + limits.guestMaxUnitsPerItem() + " units of each product. Sign in for a larger quantity.");
-			}
-			var item = line.productId() + "|" + line.variantId();
-			int next = perItem.merge(item, line.quantity(), Math::addExact);
-			if (next > limits.guestMaxUnitsPerItem()) {
-				throw new DomainRuleViolation("guest_quantity_limit", "A guest reservation is limited to " + limits.guestMaxUnitsPerItem() + " units of each product. Sign in for a larger quantity.");
+		var account = cmd.actor().userId();
+		for (var quantity : perItem.values()) {
+			if (quantity > limits.customerMaxUnitsPerItem()) {
+				throw customerQuantityLimit();
 			}
 		}
-		var contact = cmd.contact();
-		var phone = Customer.normalizePhone(contact.phone());
-		reservations.lockGuestPhone(contact.dialCode() + ":" + phone);
-		if (reservations.countPendingGuestReservations(contact.dialCode(), phone) >= limits.guestMaxPending()) {
-			throw new DomainRuleViolation("guest_pending_limit", "This phone number already has the maximum number of reservations waiting for the store.");
+		reservations.lockAccountOrders(account);
+		if (reservations.countPendingAccountReservations(account) >= limits.customerMaxPending()) {
+			throw new DomainRuleViolation("customer_pending_limit", "Your account already has the maximum number of orders waiting for the store. Wait until the store reviews them.");
 		}
+		if (exceedsHeld(perItem, reservations.pendingAccountUnits(account), limits.customerMaxUnitsPerItem())) {
+			throw customerQuantityLimit();
+		}
+	}
+
+	/** Would this order take the submitter's units of any one product (orders waiting for review plus this one) above {@code max}? */
+	private static boolean exceedsHeld(java.util.Map<ItemKey, Integer> requested, java.util.Map<ItemKey, Integer> alreadyPending, int max) {
+		for (var entry : requested.entrySet()) {
+			if ((long) alreadyPending.getOrDefault(entry.getKey(), 0) + entry.getValue() > max) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private DomainRuleViolation guestQuantityLimit() {
+		return new DomainRuleViolation("guest_quantity_limit", "A guest reservation is limited to " + limits.guestMaxUnitsPerItem() + " units of each product. Sign in for a larger quantity.");
+	}
+
+	private DomainRuleViolation customerQuantityLimit() {
+		return new DomainRuleViolation("customer_quantity_limit", "Orders waiting for the store may hold at most " + limits.customerMaxUnitsPerItem()
+				+ " units of each product. Contact the store for a larger quantity.");
 	}
 
 	private static boolean guest(Actor actor) {

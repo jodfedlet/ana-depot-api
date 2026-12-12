@@ -299,7 +299,10 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
 		var r = submitFor("client@example.com", "fr", "\"><img src=x onerror=alert(1)>", line(mattress, 1, SupportedCurrency.HTG));
 		drain(t0);
 		var m = lastMailOf(r);
-		assertThat(m.html()).doesNotContain("<img src=x", "onerror=alert(1)>").contains("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;");
+		assertThat(m.html()).doesNotContain("<img src=x", "onerror=alert(1)>");
+		// SEC-012: an unverified first name that is not a plausible name never reaches the mail (generic greeting). Template escaping of this same text is covered for every
+		// template by EmailRenderingTest.untrustedTextIsEscapedAndNeverBecomesMarkup.
+		assertThat(m.html()).doesNotContain("img src=x", "onerror").contains("Bonjour,");
 	}
 
 	// ---- recipients ---------------------------------------------------------------------------------------------

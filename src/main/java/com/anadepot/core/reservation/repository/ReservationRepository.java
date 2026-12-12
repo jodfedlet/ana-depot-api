@@ -47,6 +47,18 @@ public interface ReservationRepository {
 	/** Pending guest reservations for this dial code and digit-only phone. Registered customers are not counted. */
 	int countPendingGuestReservations(String dialCode, String normalizedPhone);
 
+	/** Units per stock position held by this guest's (dial code + digit-only phone) orders waiting for review. */
+	java.util.Map<com.anadepot.core.reservation.model.ItemKey, Integer> pendingGuestUnits(String dialCode, String normalizedPhone);
+
+	/** Serialises submits of one signed-in account inside the current transaction (same mechanism as {@link #lockGuestPhone}). */
+	void lockAccountOrders(java.util.UUID authUserId);
+
+	/** Orders waiting for review that belong to this signed-in account. */
+	int countPendingAccountReservations(java.util.UUID authUserId);
+
+	/** Units per stock position held by this account's orders waiting for review. */
+	java.util.Map<com.anadepot.core.reservation.model.ItemKey, Integer> pendingAccountUnits(java.util.UUID authUserId);
+
 	/** Pending reservations created at or before {@code cutoff} (the review window has closed). */
 	java.util.List<java.util.UUID> findPendingPastReview(java.time.Instant cutoff, int limit);
 

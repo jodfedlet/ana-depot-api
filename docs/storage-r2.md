@@ -62,6 +62,7 @@ less leaves uploads disabled; a half-set configuration is logged as an error nam
 2. R2 > **Manage API tokens** > Create API token: permission **Object Read & Write**, **Apply to specific buckets only** = that bucket, optional IP restriction to your API hosts, a TTL if you rotate.
    Copy the *Access Key ID* and *Secret Access Key* (shown once) into the deployment's secret store as `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`. Do **not** use an account-wide admin token.
 3. Use a **separate bucket and token** for automated checks (section 7).
+4. Payment receipts (MonCash / NatCash) live in a separate **private** bucket. Create a second token limited to that bucket and set it as `R2_RECEIPTS_ACCESS_KEY_ID` / `R2_RECEIPTS_SECRET_ACCESS_KEY` (docs/payments-manual.md). Without it the image token is reused and must then be allowed on both buckets (logged as a warning at start-up).
 
 ## 5. CORS for browser uploads
 The admin area `PUT`s from the browser to `<account>.r2.cloudflarestorage.com`, a different origin, so the bucket needs a CORS policy (bucket > Settings > CORS policy > JSON):

@@ -29,6 +29,7 @@ public class UploadServiceImpl implements UploadService {
 
 	private static final Map<String, String> EXTENSIONS = Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
 	private static final int HEAD_BYTES = 16;
+	private static final String IMAGE_BUSY = "image_processing_busy";
 
 	private final UploadIntentRepository intents;
 	private final ProductRepository products;
@@ -122,6 +123,9 @@ public class UploadServiceImpl implements UploadService {
 		if (pending.status() == UploadStatus.VERIFIED) {
 			return pending;
 		}
+		// SEC-006: the presigned PUT URL stays usable until it expires, so the published image is NEVER the object that URL can write: the verified, re-encoded copy is written
+		// to a new key that no URL covers, and the uploaded (staging) object is deleted.
+		var publishedKey = "product-images/" + pending.productId() + "/" + UUID.randomUUID() + ".jpg";
 		var inspected = storage.inspect(pending.objectKey(), HEAD_BYTES).orElse(null);   // network call: outside any transaction
 		final ObjectStorage.StoredObject stored;
 		final String problem;
@@ -135,40 +139,56 @@ public class UploadServiceImpl implements UploadService {
 				problem = signatureProblem;
 			} else {
 				// the re-encoded copy may be larger than the (already checked) upload, e.g. a tightly compressed PNG: it is bounded by the configured maximum, not by the declared size
-				var sanitized = sanitizer.sanitize(pending.objectKey(), maxBytes);
+				var sanitized = sanitizer.sanitize(pending.objectKey(), publishedKey, maxBytes);
+				if (IMAGE_BUSY.equals(sanitized.problem())) {
+					// not the upload's fault: the intent stays REQUESTED and the same completion can be retried
+					throw new DomainRuleViolation(IMAGE_BUSY, "Images are being processed; try completing the upload again in a moment");
+				}
 				stored = sanitized.ok() ? new ObjectStorage.StoredObject(sanitized.size(), sanitized.contentType(), inspected.head()) : inspected;
 				problem = sanitized.ok() ? null : sanitized.problem();
 			}
 		}
 
-		var verdict = tx.inTransaction(() -> {
-			var intent = intents.findByIdForUpdate(intentId).orElseThrow(() -> new NotFoundException("Upload", intentId));
-			if (intent.status() == UploadStatus.VERIFIED) {
-				return new Verdict(intent, null); // a concurrent completion won
+		final Verdict verdict;
+		try {
+			verdict = tx.inTransaction(() -> {
+				var intent = intents.findByIdForUpdate(intentId).orElseThrow(() -> new NotFoundException("Upload", intentId));
+				if (intent.status() == UploadStatus.VERIFIED) {
+					return new Verdict(intent, null, true); // a concurrent completion won: our re-encoded copy is not used
+				}
+				var now = clock.instant();
+				if (problem != null) {
+					intents.save(intent.with(UploadStatus.REJECTED, stored == null ? null : stored.size(), stored == null ? null : stored.contentType(), now));
+					audit.record(AuditEvent.of("UPLOAD_REJECTED", "upload", intent.id(), actor, Map.of(), Map.of("reason", problem), problem));
+					return new Verdict(intent, problem, false);
+				}
+				var product = products.findById(intent.productId()).orElseThrow(() -> new NotFoundException("Product", intent.productId()));
+				var image = new ProductImage(UUID.randomUUID(), storage.publicUrl(publishedKey), LocalizedText.empty(), product.images().size(), publishedKey);
+				products.save(product.withImage(image, now));
+				var verified = intents.save(intent.published(publishedKey, stored.size(), stored.contentType(), now));
+				audit.record(AuditEvent.of("PRODUCT_IMAGE_ADDED", "product", intent.productId(), actor, Map.of(), Map.of("objectKey", publishedKey, "size", stored.size()), null));
+				events.record(new DomainEvent("product.image.uploaded", "product", intent.productId(), now.toEpochMilli(),
+						Map.of("imageId", image.id().toString(), "contentType", stored.contentType(), "size", stored.size())));
+				return new Verdict(verified, null, false);
+			});
+		} catch (RuntimeException e) {
+			if (problem == null) {
+				storage.delete(publishedKey);   // nothing refers to the re-encoded copy: do not leave an orphan
 			}
-			var now = clock.instant();
-			if (problem != null) {
-				intents.save(intent.with(UploadStatus.REJECTED, stored == null ? null : stored.size(), stored == null ? null : stored.contentType(), now));
-				audit.record(AuditEvent.of("UPLOAD_REJECTED", "upload", intent.id(), actor, Map.of(), Map.of("reason", problem), problem));
-				return new Verdict(intent, problem);
-			}
-			var product = products.findById(intent.productId()).orElseThrow(() -> new NotFoundException("Product", intent.productId()));
-			var image = new ProductImage(UUID.randomUUID(), storage.publicUrl(intent.objectKey()), LocalizedText.empty(), product.images().size(), intent.objectKey());
-			products.save(product.withImage(image, now));
-			var verified = intents.save(intent.with(UploadStatus.VERIFIED, stored.size(), stored.contentType(), now));
-			audit.record(AuditEvent.of("PRODUCT_IMAGE_ADDED", "product", intent.productId(), actor, Map.of(), Map.of("objectKey", intent.objectKey(), "size", stored.size()), null));
-			events.record(new DomainEvent("product.image.uploaded", "product", intent.productId(), now.toEpochMilli(),
-					Map.of("imageId", image.id().toString(), "contentType", stored.contentType(), "size", stored.size())));
-			return new Verdict(verified, null);
-		});
+			throw e;
+		}
 		if (verdict.problem() != null) {
 			storage.delete(pending.objectKey());   // best effort, idempotent, outside the transaction
 			throw new DomainRuleViolation(verdict.problem(), "The uploaded file was rejected: " + verdict.problem());
 		}
+		if (verdict.lostRace()) {
+			storage.delete(publishedKey);
+		}
+		storage.delete(pending.objectKey());   // the staging upload is never published
 		return verdict.intent();
 	}
 
-	private record Verdict(UploadIntent intent, String problem) {
+	private record Verdict(UploadIntent intent, String problem, boolean lostRace) {
 	}
 
 	/** Size within the declared limit, stored type equal to the declared one, and the FILE SIGNATURE matches that type (the client's MIME claim is not trusted). */

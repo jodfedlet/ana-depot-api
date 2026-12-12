@@ -8,10 +8,10 @@ services:
     container_name: ana-depo-db
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"          # SEC-016: reachable from this machine only, never from the local network
     environment:
       POSTGRES_USER: ana-depo
-      POSTGRES_PASSWORD: ana-depo
+      POSTGRES_PASSWORD: ${ANA_COMPOSE_DB_PASSWORD:?set ANA_COMPOSE_DB_PASSWORD (local only; see .env.example)}
       POSTGRES_DB: ana-depodb
       POSTGRES_INITDB_ARGS: >
         -c shared_buffers=256MB
@@ -33,14 +33,14 @@ services:
 
   # PgAdmin - Database Management
   pgadmin:
-    image: dpage/pgadmin4:latest
+    image: dpage/pgadmin4:9.20.0      # SEC-016: pinned, never :latest
     container_name: pgadmin
     restart: unless-stopped
     environment:
-      PGADMIN_DEFAULT_EMAIL: devops@revosso.com
-      PGADMIN_DEFAULT_PASSWORD: ana-depo
+      PGADMIN_DEFAULT_EMAIL: ${ANA_COMPOSE_PGADMIN_EMAIL:-admin@example.test}
+      PGADMIN_DEFAULT_PASSWORD: ${ANA_COMPOSE_PGADMIN_PASSWORD:?set ANA_COMPOSE_PGADMIN_PASSWORD (local only; see .env.example)}
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       ana-depo-db:
         condition: service_healthy

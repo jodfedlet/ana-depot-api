@@ -31,7 +31,35 @@ class ReceiptStorageConfig {
 		if (bucket.equalsIgnoreCase(r2.bucketName() == null ? "" : r2.bucketName().strip())) {
 			throw new IllegalStateException("ana.manual-payments.receipts-bucket must be a different bucket from the public product-image bucket (R2_BUCKET_NAME): receipts must never be publicly readable");
 		}
-		log.info("Payment receipts: private bucket '{}' on {}", bucket, r2.effectiveEndpoint());
-		return new ObjectStorageReceiptStorage(new R2ObjectStorage(r2.effectiveEndpoint(), "auto", bucket, r2.accessKeyId().strip(), r2.secretAccessKey().strip(), "https://receipts.invalid", r2.pathStyleAccess()));
+		var credentials = credentials(r2, manual);
+		if (credentials.shared()) {
+			log.warn("Payment receipts use the product-image R2 token: set R2_RECEIPTS_ACCESS_KEY_ID and R2_RECEIPTS_SECRET_ACCESS_KEY to a token limited to the receipts bucket (docs/storage-r2.md)");
+		}
+		log.info("Payment receipts: private bucket '{}' on {} ({} token)", bucket, r2.effectiveEndpoint(), credentials.shared() ? "shared" : "dedicated");
+		return new ObjectStorageReceiptStorage(new R2ObjectStorage(r2.effectiveEndpoint(), "auto", bucket, credentials.accessKeyId(), credentials.secretAccessKey(), "https://receipts.invalid", r2.pathStyleAccess()));
+	}
+
+	record Credentials(String accessKeyId, String secretAccessKey, boolean shared) {
+
+		@Override
+		public String toString() {
+			return "Credentials[redacted, shared=" + shared + "]";
+		}
+	}
+
+	/** SEC-010: a dedicated receipts token when configured (both halves, and not the image token itself), otherwise the image token. Never logs a value. */
+	static Credentials credentials(AnaProperties.R2 r2, ManualPaymentProperties manual) {
+		var id = manual.receiptsAccessKeyId() == null ? "" : manual.receiptsAccessKeyId().strip();
+		var secret = manual.receiptsSecretAccessKey() == null ? "" : manual.receiptsSecretAccessKey().strip();
+		if (id.isEmpty() && secret.isEmpty()) {
+			return new Credentials(r2.accessKeyId().strip(), r2.secretAccessKey().strip(), true);
+		}
+		if (id.isEmpty() || secret.isEmpty()) {
+			throw new IllegalStateException("R2_RECEIPTS_ACCESS_KEY_ID and R2_RECEIPTS_SECRET_ACCESS_KEY must be set together (or both left empty)");
+		}
+		if (id.equals(r2.accessKeyId() == null ? "" : r2.accessKeyId().strip())) {
+			throw new IllegalStateException("R2_RECEIPTS_ACCESS_KEY_ID is the product-image token: create a separate token limited to the receipts bucket, or leave both receipt variables empty");
+		}
+		return new Credentials(id, secret, false);
 	}
 }

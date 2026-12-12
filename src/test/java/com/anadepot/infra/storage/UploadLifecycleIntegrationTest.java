@@ -167,7 +167,10 @@ class UploadLifecycleIntegrationTest extends AbstractIntegrationTest {
 		assertThat(done.verifiedSize()).isPositive().isLessThanOrEqualTo(jpeg.length);
 		var images = catalog.getProduct(p.id()).images();
 		assertThat(images).hasSize(1);
-		assertThat(images.getFirst().url()).isEqualTo("https://cdn.test/" + ticket.intent().objectKey());
+		// SEC-006: the image is the server's re-encoded copy under a NEW key of the same product, never the presigned (client-writable) key, which is deleted
+		assertThat(images.getFirst().url()).isEqualTo("https://cdn.test/" + done.objectKey());
+		assertThat(done.objectKey()).matches("product-images/" + p.id() + "/[0-9a-f\\-]{36}\\.jpg").isNotEqualTo(ticket.intent().objectKey());
+		assertThat(storage.read(ticket.intent().objectKey())).isEmpty();
 		assertThat(images.getFirst().position()).isZero();
 		// repeating is harmless: no second image
 		assertThat(uploads.completeProductImage(ticket.intent().id(), staff).status()).isEqualTo(UploadStatus.VERIFIED);

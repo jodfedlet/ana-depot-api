@@ -6,15 +6,12 @@ import com.anadepot.core.reservation.service.ReservationService;
 import com.anadepot.core.shared.DomainRuleViolation;
 import com.anadepot.core.shared.FieldValidationException;
 import com.anadepot.core.shared.FieldValidationException.FieldIssue;
-import com.anadepot.core.shared.NotFoundException;
 import com.anadepot.infra.ratelimit.ClientIpResolver;
-import com.anadepot.infra.ratelimit.RateLimitExceededException;
-import com.anadepot.infra.ratelimit.RateLimiter;
+import com.anadepot.infra.ratelimit.ReferenceAttemptGuard;
 import com.anadepot.infra.reservation.ReservationRequests.CreateReservationRequest;
 import com.anadepot.infra.reservation.ReservationRequests.LookupRequest;
 import com.anadepot.infra.security.Actors;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -32,19 +29,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/reservations")
 class ReservationController {
 
-	private static final Pattern REFERENCE = Pattern.compile("ANA-[A-Z2-9]{6,12}");
-	private static final String NOT_FOUND_CODE = "reservation_not_found";
-	private static final String NOT_FOUND_MESSAGE = "No reservation matches this reference and phone number.";
 
 	private final ReservationService reservations;
-	private final RateLimiter limiter;
+	private final ReferenceAttemptGuard referenceGuard;
 	private final com.anadepot.infra.config.AnaProperties properties;
 	private final CustomerViews views;
 	private final com.anadepot.core.settings.service.OrderTermsService orderTerms;
 	private final com.anadepot.core.payment.service.PaymentChoiceService paymentChoice;
 	private final com.anadepot.core.delivery.model.HaitiDivisions divisions;
 
-	ReservationController(ReservationService reservations, RateLimiter limiter, com.anadepot.infra.config.AnaProperties properties, CustomerViews views,
+	ReservationController(ReservationService reservations, ReferenceAttemptGuard referenceGuard, com.anadepot.infra.config.AnaProperties properties, CustomerViews views,
 			com.anadepot.core.settings.service.OrderTermsService orderTerms, com.anadepot.core.payment.service.PaymentChoiceService paymentChoice,
 			com.anadepot.core.delivery.model.HaitiDivisions divisions) {
 		this.divisions = divisions;
@@ -52,7 +46,7 @@ class ReservationController {
 		this.orderTerms = orderTerms;
 		this.views = views;
 		this.reservations = reservations;
-		this.limiter = limiter;
+		this.referenceGuard = referenceGuard;
 		this.properties = properties;
 	}
 
@@ -90,21 +84,10 @@ class ReservationController {
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		var reference = body.reference().strip().toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
-		if (!REFERENCE.matcher(reference).matches()) {
-			throw notFound();
-		}
-		// Failed attempts only, and only for anonymous callers. A correct phone (or a signed-in session) must not lock the customer out.
-		boolean anonymous = anonymous(authentication);
-		guardReference(reference, anonymous);
-		var found = reservations.lookup(reference, body.phone());
-		if (found.isEmpty()) {
-			if (anonymous) {
-				limiter.check("reservation.lookup.reference", "ref:" + reference);
-			}
-			throw notFound();
-		}
-		return views.detail(found.get());
+		// Only failed proofs count, for EVERY caller (SEC-003): a phone-number proof has no account path, so a signed-in caller is throttled like a guest.
+		var reference = ReferenceAttemptGuard.normalize(body.reference());
+		var found = referenceGuard.attempt(reference, null, body.phone(), phone -> reservations.lookup(reference, phone).orElseThrow(ReferenceAttemptGuard::notFound));
+		return views.detail(found);
 	}
 
 	record CancelRequest(String reference, String phone, String reason) {
@@ -141,20 +124,9 @@ class ReservationController {
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		var reference = body.reference().strip().toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
-		if (!REFERENCE.matcher(reference).matches()) {
-			throw notFound();
-		}
-		boolean anonymous = anonymous(authentication);
-		guardReference(reference, anonymous);
-		try {
-			return views.detail(reservations.cancelByCustomer(reference, body.phone(), Actors.customerOrGuest(authentication), body.reason()));
-		} catch (NotFoundException e) {
-			if (anonymous) {
-				limiter.check("reservation.lookup.reference", "ref:" + reference);
-			}
-			throw notFound();   // whatever was not found (reference or phone), the answer is identical
-		}
+		var reference = ReferenceAttemptGuard.normalize(body.reference());
+		return views.detail(referenceGuard.attempt(reference, null, body.phone(),
+				phone -> reservations.cancelByCustomer(reference, phone, Actors.customerOrGuest(authentication), body.reason())));
 	}
 
 	record PaymentMethodRequest(String phone, String method) {
@@ -191,36 +163,14 @@ class ReservationController {
 		if (!issues.isEmpty()) {
 			throw new FieldValidationException(issues);
 		}
-		var normalized = reference.strip().toUpperCase(java.util.Locale.ROOT);
-		if (!REFERENCE.matcher(normalized).matches()) {
-			throw notFound();
-		}
-		guardReference(normalized, anonymous);
-		try {
-			var userId = anonymous ? null : java.util.UUID.fromString(authentication.getName());
-			return views.detail(paymentChoice.choose(new ReservationAccess(normalized, phone, userId), method, Actors.customerOrGuest(authentication)));
-		} catch (NotFoundException e) {
-			if (anonymous) {
-				limiter.check("reservation.lookup.reference", "ref:" + normalized);
-			}
-			throw notFound();
-		}
-	}
-
-	/** Already-full windows refuse the attempt. The attempt itself is counted only when it fails, by the caller. */
-	private void guardReference(String reference, boolean anonymous) {
-		if (anonymous && limiter.atLimit("reservation.lookup.reference", "ref:" + reference)) {
-			var decision = limiter.check("reservation.lookup.reference", "ref:" + reference);
-			throw new RateLimitExceededException(decision.retryAfter().isZero() ? java.time.Duration.ofSeconds(1) : decision.retryAfter());
-		}
+		var userId = anonymous ? null : java.util.UUID.fromString(authentication.getName());
+		var chosenMethod = method;
+		return views.detail(referenceGuard.attempt(reference, userId, phone,
+				p -> paymentChoice.choose(new ReservationAccess(ReferenceAttemptGuard.normalize(reference), p, userId), chosenMethod, Actors.customerOrGuest(authentication))));
 	}
 
 	private static boolean anonymous(Authentication authentication) {
 		return authentication == null || !authentication.isAuthenticated()
 				|| authentication instanceof org.springframework.security.authentication.AnonymousAuthenticationToken;
-	}
-
-	static NotFoundException notFound() {
-		return NotFoundException.withCode(NOT_FOUND_CODE, NOT_FOUND_MESSAGE);
 	}
 }

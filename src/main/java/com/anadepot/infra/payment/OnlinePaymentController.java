@@ -30,17 +30,19 @@ import org.springframework.web.bind.annotation.RestController;
 class OnlinePaymentController {
 
 	private final OnlinePaymentService online;
+	private final com.anadepot.infra.ratelimit.ReferenceAttemptGuard referenceGuard;
 	private final com.anadepot.core.settings.service.StoreSettingsService settings;
 	private final com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods;
 
 	private final com.anadepot.core.delivery.service.DeliveryService deliveries;
 	private final com.anadepot.core.payment.service.CheckoutPaymentRules rules;
 
-	OnlinePaymentController(OnlinePaymentService online, com.anadepot.core.settings.service.StoreSettingsService settings, com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods,
+	OnlinePaymentController(OnlinePaymentService online, com.anadepot.infra.ratelimit.ReferenceAttemptGuard referenceGuard, com.anadepot.core.settings.service.StoreSettingsService settings, com.anadepot.core.payment.service.PaymentMethodSettingsService manualMethods,
 			com.anadepot.core.delivery.service.DeliveryService deliveries, com.anadepot.core.payment.service.CheckoutPaymentRules rules) {
 		this.deliveries = deliveries;
 		this.rules = rules;
 		this.online = online;
+		this.referenceGuard = referenceGuard;
 		this.settings = settings;
 		this.manualMethods = manualMethods;
 	}
@@ -142,7 +144,7 @@ class OnlinePaymentController {
 		} catch (DomainRuleViolation e) {
 			throw new FieldValidationException(List.of(new FieldIssue("currency", "invalid")));
 		}
-		var result = online.createCheckout(access(reference, body.phone(), authentication), currency, key);
+		var result = guarded(access(reference, body.phone(), authentication), a -> online.createCheckout(a, currency, key));
 		var a = result.attempt();
 		return ResponseEntity.status(result.reused() ? HttpStatus.OK : HttpStatus.CREATED)
 				.body(new CheckoutResponse(a.id(), a.checkoutUrl(), a.amount().currency().name(), a.amount().amount().toPlainString(), a.expiresAt(), result.reused()));
@@ -150,10 +152,15 @@ class OnlinePaymentController {
 
 	@PostMapping("/api/v1/reservations/{reference}/payments/status")
 	StatusResponse status(@PathVariable String reference, @RequestBody(required = false) StatusRequest body, Authentication authentication) {
-		var status = online.status(access(reference, body == null ? null : body.phone(), authentication));
+		var status = guarded(access(reference, body == null ? null : body.phone(), authentication), online::status);
 		var r = status.reservation();
 		var attempts = status.attempts().stream().map(AttemptView::of).toList();
 		return new StatusResponse(new ReservationState(r.reference(), r.status().name(), r.paymentStatus().name(), r.balances().values().stream().map(BalanceView::of).toList()), attempts);
+	}
+
+	/** SEC-003 / SEC-005: every phone proof on this endpoint goes through the shared per-reference failed-attempt throttle. */
+	private <T> T guarded(ReservationAccess access, java.util.function.Function<ReservationAccess, T> action) {
+		return referenceGuard.attempt(access.reference(), access.userId(), access.phone(), phone -> action.apply(new ReservationAccess(access.reference(), phone, access.userId())));
 	}
 
 	private static ReservationAccess access(String reference, String phone, Authentication authentication) {

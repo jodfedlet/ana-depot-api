@@ -39,6 +39,11 @@ public record AnaProperties(
 	public record RateLimit(@DefaultValue("true") boolean enabled, List<String> trustedProxies,
 			@DefaultValue Limit defaultLimit, Map<String, Limit> limits, @DefaultValue("PT1H") Duration cleanupRetention,
 			@DefaultValue("false") boolean behindProxy, String serverToken) {
+
+		/** Entries are stripped and blanks dropped, so {@code ANA_RATE_LIMIT_TRUSTED_PROXIES=""} or a trailing comma means "none", never an invalid matcher. */
+		public RateLimit {
+			trustedProxies = trustedProxies == null ? List.of() : trustedProxies.stream().filter(p -> p != null && !p.isBlank()).map(String::strip).toList();
+		}
 	}
 
 	public record Limit(@DefaultValue("120") int maxRequests, @DefaultValue("PT1M") Duration window) {

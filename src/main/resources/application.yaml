@@ -113,7 +113,9 @@ ana:
     jwt-audience: ${SUPABASE_JWT_AUDIENCE:authenticated}
   rate-limit:
     enabled: true
-    trusted-proxies: []                                 # CIDRs/IPs of YOUR reverse proxies; empty = X-Forwarded-For is ignored
+    # CIDRs/IPs of YOUR reverse proxies (comma-separated); empty = X-Forwarded-For is ignored. Bound explicitly: Spring's relaxed name for this key would be
+    # ANA_RATELIMIT_TRUSTEDPROXIES, so the documented ANA_RATE_LIMIT_TRUSTED_PROXIES was silently ignored before (SEC-004).
+    trusted-proxies: ${ANA_RATE_LIMIT_TRUSTED_PROXIES:}
     behind-proxy: ${ANA_BEHIND_PROXY:false}             # true = this process only receives traffic from trusted-proxies; start-up fails if that list is empty
     server-token: ${ANA_SERVER_RATE_LIMIT_TOKEN:}       # shared secret for this storefront's server-side catalog reads; never a public value
     default-limit: { max-requests: 120, window: PT1M }
@@ -143,6 +145,11 @@ ana:
     pending-review-ttl: ${ANA_RESERVATION_PENDING_TTL:PT48H}   # an unreviewed reservation releases its stock after this
     guest-max-units: ${ANA_RESERVATION_GUEST_MAX_UNITS:5}      # per product line, and per product, for a guest
     guest-max-pending: ${ANA_RESERVATION_GUEST_MAX_PENDING:2}  # open pending guest reservations for one phone number
+    # SEC-001: what one signed-in account may hold in orders WAITING FOR REVIEW (accepted orders no longer count). Proposed defaults, owner to confirm:
+    # generous for retail and small wholesale, small enough that one account cannot freeze a catalog. A larger buyer orders through the store.
+    customer-max-units: ${ANA_RESERVATION_CUSTOMER_MAX_UNITS:100}       # units of one product across the account's pending orders
+    customer-max-pending: ${ANA_RESERVATION_CUSTOMER_MAX_PENDING:5}     # pending orders per account
+    max-units-per-order: ${ANA_RESERVATION_MAX_UNITS_PER_ORDER:1000}    # total units in one order, everyone
   staff:
     require-mfa: ${ANA_STAFF_REQUIRE_MFA:false}                 # true = staff access needs a session that passed a second factor (Supabase aal2); recommended for production
     invitation-days: ${ANA_STAFF_INVITATION_DAYS:7}
@@ -158,6 +165,8 @@ ana:
   manual-payments:                                               # MonCash / NatCash receipts (docs/payments-manual.md)
     receipts-bucket: ${R2_RECEIPTS_BUCKET_NAME:}                 # PRIVATE bucket (same R2 account/credentials, never the public image bucket); empty = no manual payment method can be offered
     max-receipt-bytes: ${ANA_MANUAL_PAYMENT_MAX_RECEIPT_BYTES:5242880}
+    receipts-access-key-id: ${R2_RECEIPTS_ACCESS_KEY_ID:}         # SEC-010: an R2 token limited to the receipts bucket (both or neither; empty = reuse the image token, logged as a warning)
+    receipts-secret-access-key: ${R2_RECEIPTS_SECRET_ACCESS_KEY:}
   mail:                                                          # customer e-mail (docs/notifications.md); EVERY value comes from the environment, nothing real is committed
     mode: ${ANA_MAIL_MODE:log}                                   # smtp = send | log = development: write .eml files, send nothing (rows end CAPTURED) | disabled = queue and do NOT send
     from-address: ${ANA_MAIL_FROM_ADDRESS:}

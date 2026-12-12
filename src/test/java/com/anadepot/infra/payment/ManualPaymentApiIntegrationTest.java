@@ -344,6 +344,21 @@ class ManualPaymentApiIntegrationTest extends ReservationHttpSupport {
 	// ---- instructions -------------------------------------------------------------------------------------------
 
 	@Test
+	void aSignedInCustomerSeesTheMonCashPaymentOfTheOrderTheyJustPlaced_byPhoneAndByAccount() throws Exception {
+		var userId = UUID.randomUUID();
+		var bearer = token(userId);
+		var phone = freshPhone();
+		var request = request(phone, line(mattress, 1, "HTG"));
+		request.put("paymentMethod", "MONCASH");
+		var view = reserve(request, bearer);
+		var reference = view.get("reference").asString();
+		var url = "/api/v1/reservations/" + reference + "/manual-payment/status";
+		post(url, Map.of("phone", phone), bearer, null).andExpect(status().isOk());
+		post(url, Map.of(), bearer, null).andExpect(status().isOk());
+		post(url, Map.of("phone", phone), null, null).andExpect(status().isOk());
+	}
+
+	@Test
 	void choosingMonCashIssuesInstructionsWithTheExactAmountAndTheNumberShownAtThatMoment() throws Exception {
 		var r = reserve("MONCASH");
 		assertThat(r.view().get("manualPayment").get("method").asString()).isEqualTo("MONCASH");

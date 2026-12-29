@@ -6,6 +6,9 @@ spring:
   jpa:
     show-sql: false
 ana:
+  monitoring:
+    environment: production
+    deployment: production
   staff:
     require-mfa: ${ANA_STAFF_REQUIRE_MFA:true}   # D15 (owner-approved): production staff need a second factor. Enrol every member (and make recovery codes) BEFORE the first production sign-in; false is a deliberate, logged opt-out
   mail:

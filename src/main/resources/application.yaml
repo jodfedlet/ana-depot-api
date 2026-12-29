@@ -78,14 +78,83 @@ management:
           include: readinessState,db
         dependencies:                          # informational, NOT used by load balancers: object storage is optional (uploads only)
           include: db,storage
+  # Sent to New Relic by the API itself, in the background: when New Relic is away, telemetry is lost and requests go on.
+  # NewRelicExport switches the three on when NEW_RELIC_LICENSE_KEY is set; nothing is sent without it (ADR 0010).
+  otlp:
+    metrics:
+      export:
+        enabled: false
+        url: ${ana.monitoring.new-relic-endpoint}/v1/metrics
+        headers:
+          api-key: ${ana.monitoring.new-relic-license-key}
+        step: 60s
+        aggregation-temporality: delta         # what New Relic takes: counts per minute, not running totals
+        histogram-flavor: base2-exponential-bucket-histogram
+        compression-mode: gzip
+  tracing:
+    export:
+      otlp:
+        enabled: false
+    sampling:
+      probability: 0.1                         # one request in ten; metrics and logs are complete
+    propagation:
+      type: w3c
+    baggage:
+      enabled: false                           # what a caller attaches is not passed on
+  logging:
+    export:
+      otlp:
+        enabled: false
+  opentelemetry:
+    map-environment-variables: false           # one place says what is sent where: here
+    resource-attributes:
+      service.name: ${spring.application.name}
+      service.namespace: ana-depot
+      service.version: ${ana.monitoring.release}
+      deployment.environment: ${ana.monitoring.environment}
+      deployment.environment.name: ${ana.monitoring.environment}
+      deployment.name: ${ana.monitoring.deployment}
+      product: ana-depot
+    tracing:
+      export:
+        otlp:
+          endpoint: ${ana.monitoring.new-relic-endpoint}/v1/traces
+          headers:
+            api-key: ${ana.monitoring.new-relic-license-key}
+          compression: gzip
+    logging:
+      export:
+        max-batch-size: 128                    # New Relic takes at most 1 MB at a time
+        otlp:
+          endpoint: ${ana.monitoring.new-relic-endpoint}/v1/logs
+          headers:
+            api-key: ${ana.monitoring.new-relic-license-key}
+          compression: gzip
+      limits:
+        max-attribute-value-length: 4095       # New Relic cuts longer ones anyway
   metrics:
     distribution:
       percentiles-histogram:
+        http.client.requests: true
+        hikaricp.connections.acquire: true
         http.server.requests: true             # histogram buckets so p95/p99 can be computed (and aggregated across instances) from Prometheus
       slo:
         http.server.requests: 100ms,300ms,1s,3s
     tags:
       application: ${spring.application.name}
+
+sentry:
+  dsn: ${SENTRY_DSN:}                  # nothing is sent without it
+  environment: ${ana.monitoring.environment}
+  release: ${ana.monitoring.release}
+  send-default-pii: false
+  in-app-includes: com.anadepot
+  tags:
+    service: ${spring.application.name}
+    deployment: ${ana.monitoring.deployment}
+  logging:                             # the one line that logs an unexpected exception is the event; warnings are context
+    minimum-event-level: error
+    minimum-breadcrumb-level: warn
 
 logging:
   structured:
@@ -100,6 +169,13 @@ springdoc:
 
 # Operational limits and external configuration (see docs/auth.md and docs/adr).
 ana:
+  monitoring:                                            # docs/adr/0010-observability.md
+    # Where this runs, as every report says it. The dev and prod profiles replace both: nothing is production by default.
+    environment: development
+    deployment: local
+    release: ${APP_RELEASE:}                             # the commit, built into the image
+    new-relic-license-key: ${NEW_RELIC_LICENSE_KEY:}
+    new-relic-endpoint: https://otlp.nr-data.net         # an account in the EU: https://otlp.eu01.nr-data.net
   headers:
     hsts: ${ANA_HSTS_ENABLED:false}                      # true in production (HTTPS-only): sends Strict-Transport-Security even behind a TLS-terminating proxy
   cors:

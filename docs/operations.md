@@ -48,8 +48,8 @@ Staff-only on the API port (`/actuator/metrics/**` with a staff token). For a sc
 
 Following one failure: the browser shows/report the `correlationId` (the client error hook includes it) -> search the logs for it -> the same id is on the audit/ledger/outbox rows.
 
-## 6. Alert rules (PROPOSED: nothing evaluates them yet)
-For Prometheus (or any system that can evaluate these expressions). Thresholds are starting points to tune after the first weeks of real traffic.
+## 6. Alert rules
+With `NEW_RELIC_LICENSE_KEY` the metrics go to New Relic (ADR 0010), and its alerts are kept in the `revops` repository (`observability/newrelic`): API down, latency, server errors, database pool and memory, plus this API's outbox. They exist once somebody applies them to an account; **that has not happened yet**. The rules below say the same for Prometheus, for whoever scrapes the private port instead. Thresholds are starting points to tune after the first weeks of real traffic.
 ```yaml
 groups:
 - name: ana-depot-api
@@ -94,7 +94,7 @@ groups:
 Not covered by metrics: database free space and backup freshness (monitor in the Supabase dashboard / the backup job itself).
 
 ## 7. Frontend error monitoring
-`ana-depot-web/src/lib/observability/report.ts` is the single integration point and has **no vendor dependency**: until a service is chosen, reports go to `console.error`. A report contains only the error class, our stable `code`, HTTP status, correlation id and the route path (no query string); never tokens, form values or personal data (tested). To adopt Sentry or similar, register one sink with `setErrorSink` and configure the vendor's own scrubbing (no request bodies, no cookies, no IP storage unless decided). **A vendor has not been chosen.**
+`ana-depot-web/src/lib/observability/report.ts` fixes what a report contains: the error class, our stable `code`, HTTP status, correlation id and the route path (no query string); never tokens, form values or personal data (tested). `sentry.ts` beside it sends exactly that to Sentry when the build has `VITE_SENTRY_DSN`, with nothing added by Sentry's SDK; without it reports go to `console.error`.
 
 ## 8. Backup and recovery
 

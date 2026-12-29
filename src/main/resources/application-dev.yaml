@@ -1,6 +1,8 @@
 # Hosted development environment. Activate with SPRING_PROFILES_ACTIVE=dev. Same start-up guard as prod (ProductionConfigGuard); shared settings are in application.yaml.
 # Required environment: SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD.
 ana:
+  monitoring:
+    deployment: development-server
   staff:
     require-mfa: ${ANA_STAFF_REQUIRE_MFA:true}
   mail:

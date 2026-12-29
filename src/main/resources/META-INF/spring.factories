@@ -1,1 +1,2 @@
-org.springframework.boot.EnvironmentPostProcessor=com.anadepot.infra.config.RequiredDatasourceConfig
+org.springframework.boot.EnvironmentPostProcessor=com.anadepot.infra.config.RequiredDatasourceConfig,\
+com.anadepot.infra.config.NewRelicExport

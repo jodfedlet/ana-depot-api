@@ -41,6 +41,8 @@ COPY --from=build /workspace/layers/application/ ./
 USER 10001:10001
 EXPOSE 8080
 # Heap = 75 % of the container's memory limit (the rest is metaspace, thread stacks, direct buffers); exit on OOM so the platform restarts a clean process.
+# The release Sentry and New Relic report.
+ENV APP_RELEASE="${IMAGE_REVISION}"
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 # Graceful shutdown (server.shutdown=graceful, application.yaml): on SIGTERM the server stops taking new requests and finishes the ones in flight for up to
 # SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE (30s by default). `exec` form: the JVM is PID 1 and receives the signal itself.
